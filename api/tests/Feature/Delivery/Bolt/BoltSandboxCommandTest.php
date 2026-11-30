@@ -3,6 +3,8 @@
 namespace Tests\Feature\Delivery\Bolt;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Tests\Feature\Delivery\DeliveryTestHelpers;
 use Tests\TestCase;
 
@@ -77,12 +79,27 @@ class BoltSandboxCommandTest extends TestCase
             ->assertFailed();
     }
 
-    public function test_create_with_a_webhook_token_says_where_sandbox_webhooks_land_and_never_prints_the_token(): void
+    public function test_create_with_a_webhook_token_switches_sandbox_webhooks_on_and_never_prints_the_token(): void
     {
         $this->artisan('bolt:sandbox create')
-            ->expectsOutputToContain('BOLT_SANDBOX_UUID=')
-            ->expectsOutputToContain('/api/webhooks/bolt')
+            ->expectsOutputToContain('BOLT_SANDBOX_UUID=b1034a93-c5af-4fa1-a3b5-1bdb255f8967')
+            ->expectsOutputToContain('Sandbox webhooks: on. Sokoni takes them at '.url('/api/webhooks/bolt'))
             ->doesntExpectOutputToContain('hook-secret')
             ->assertSuccessful();
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/reseller/v1/sandbox/control/create')
+            && $r->data() === ['features' => ['webhooks' => ['enabled' => true]]]);
+    }
+
+    public function test_create_without_a_webhook_token_leaves_sandbox_webhooks_off(): void
+    {
+        config(['delivery.bolt.webhook_token' => '']);
+
+        $this->artisan('bolt:sandbox create')
+            ->expectsOutputToContain('BOLT_SANDBOX_UUID=')
+            ->expectsOutputToContain('Sandbox webhooks: off, BOLT_WEBHOOK_TOKEN is empty')
+            ->assertSuccessful();
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/sandbox/control/create') && $r->data() === []);
     }
 }

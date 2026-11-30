@@ -70,17 +70,26 @@ class BoltSandbox extends Command
             || (in_array($e->status, [404, 410], true) && ! $e->is('MISSING_ORDER'));
     }
 
+    /**
+     * Sandbox webhooks are off unless asked for when the sandbox is created
+     * (Bolt's guide), so they are asked for whenever this server has a
+     * BOLT_WEBHOOK_TOKEN to check them with. The token is never printed.
+     */
     private function create(BoltClient $bolt): int
     {
-        $uuid = $bolt->sandboxCreate();
+        $wantWebhooks = filled(config('delivery.bolt.webhook_token'));
+        $sandbox = $bolt->sandboxCreate(webhooks: $wantWebhooks);
         $this->info('Sandbox created. Add this line to .env, then clear the config cache:');
-        $this->line("BOLT_SANDBOX_UUID={$uuid}");
+        $this->line("BOLT_SANDBOX_UUID={$sandbox['uuid']}");
+        $this->line('');
 
-        if (filled(config('delivery.bolt.webhook_token'))) {
-            // The token itself is never printed: it is in .env already.
-            $this->line('');
-            $this->info('Sandbox webhooks: Sokoni accepts them at '.url('/api/webhooks/bolt').' with BOLT_WEBHOOK_TOKEN, for this sandbox only.');
-            $this->line('Ask Bolt to send this sandbox\'s events there (docs/delivery/BOLT.md, "Webhooks"). Switching them on from this command waits for the field names in Bolt\'s OpenAPI file.');
+        if (! $wantWebhooks) {
+            $this->line('Sandbox webhooks: off, BOLT_WEBHOOK_TOKEN is empty. The 10-second poll tracks rides without them; to test webhooks, set the token and create a new sandbox.');
+        } elseif ($sandbox['webhooks']) {
+            $this->info('Sandbox webhooks: on. Sokoni takes them at '.url('/api/webhooks/bolt').' with BOLT_WEBHOOK_TOKEN, for this sandbox only.');
+            $this->line('Bolt must have this sandbox URL and this server\'s token, never the production ones (docs/delivery/BOLT.md, "Webhooks").');
+        } else {
+            $this->warn('Sandbox webhooks: asked for, but Bolt\'s answer does not say they are on. Ask Bolt; the 10-second poll tracks rides meanwhile.');
         }
 
         return self::SUCCESS;

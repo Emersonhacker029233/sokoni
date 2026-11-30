@@ -164,16 +164,30 @@ class BoltClient
         $this->send('cancel', 'POST', (string) ($this->config['paths']['cancel'] ?? 'rides/cancel'), json: ['ride_id' => $this->rideIdValue($rideId)]);
     }
 
-    /** Sandbox only: a new isolated sandbox. Returns its uuid (put it in BOLT_SANDBOX_UUID). */
-    public function sandboxCreate(): string
+    /**
+     * Sandbox only: a new isolated sandbox. With $webhooks it asks Bolt to
+     * send the sandbox's ride events (`features.webhooks.enabled`, off by
+     * default and only settable at creation). Returns the uuid (for
+     * BOLT_SANDBOX_UUID) and whether Bolt's answer says webhooks are on.
+     *
+     * @return array{uuid: string, webhooks: bool}
+     */
+    public function sandboxCreate(bool $webhooks = false): array
     {
-        $body = $this->send('sandbox create', 'POST', 'control/create', sandboxPrefix: 'sandbox/', withUuid: false);
+        $body = $this->send(
+            'sandbox create',
+            'POST',
+            'control/create',
+            json: $webhooks ? ['features' => ['webhooks' => ['enabled' => true]]] : null,
+            sandboxPrefix: 'sandbox/',
+            withUuid: false,
+        );
         $uuid = $body['uuid'] ?? null;
         if (! is_string($uuid) || $uuid === '') {
             throw BoltApiException::malformed('sandbox create', 'no uuid');
         }
 
-        return $uuid;
+        return ['uuid' => $uuid, 'webhooks' => ($body['features']['webhooks']['enabled'] ?? false) === true];
     }
 
     /** Sandbox only: moves a ride to $state, as a real driver would. */

@@ -241,7 +241,11 @@ trait FakesBolt
 
                     return Http::response([]);
                 })(),
-                'sandbox_create' => Http::response(['uuid' => 'b1034a93-c5af-4fa1-a3b5-1bdb255f8967']),
+                // Bolt lists every feature of the new sandbox, the ones left off too.
+                'sandbox_create' => Http::response([
+                    'uuid' => 'b1034a93-c5af-4fa1-a3b5-1bdb255f8967',
+                    'features' => ['webhooks' => ['enabled' => ($request['features']['webhooks']['enabled'] ?? false) === true]],
+                ]),
                 'location' => (function () use ($query) {
                     $id = (string) ($query['ride_id'] ?? '');
                     $state = $this->boltRides[$id] ?? null;

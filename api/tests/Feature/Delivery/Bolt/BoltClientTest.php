@@ -450,7 +450,7 @@ class BoltClientTest extends TestCase
 
         $client->cancelRide('1001');
         $client->sandboxSetState('1001', 'completed');
-        $this->assertSame('new-sandbox', $client->sandboxCreate());
+        $this->assertSame(['uuid' => 'new-sandbox', 'webhooks' => false], $client->sandboxCreate());
 
         Http::assertSent(fn (Request $r) => $r->url() === self::SANDBOX.'/rides/cancel?uuid=sandbox-uuid-1' && $r['ride_id'] === 1001);
         Http::assertSent(fn (Request $r) => $r->url() === self::SANDBOX.'/rides/control/state?uuid=sandbox-uuid-1' && $r['ride_state'] === 'COMPLETED');
