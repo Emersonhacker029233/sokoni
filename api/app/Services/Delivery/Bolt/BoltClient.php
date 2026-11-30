@@ -13,8 +13,9 @@ use Illuminate\Support\Sleep;
  * Bolt Ride Booker API (docs/delivery/BOLT.md), on-demand rides only.
  *
  * - Auth: OAuth2 client credentials at https://oidc.bolt.eu/token, scope
- *   ridebooker:api. The token lasts 10 minutes; it is cached and replaced
- *   2 minutes before it expires, and once more if Bolt answers 401.
+ *   ridebooker:api, form-encoded. The token is cached for 80% of Bolt's
+ *   expires_in (8 of 10 minutes today) and fetched again, once, if Bolt
+ *   answers 401.
  * - Retries: 429 and 5xx (and dropped connections) are retried with
  *   exponential backoff, honouring Retry-After. Creating a ride is safe to
  *   retry because its fare_id is single use: a retry of a create that did
@@ -221,8 +222,8 @@ class BoltClient
     }
 
     /**
-     * Cached until 2 minutes before Bolt's expiry (10 minutes today), so a
-     * request never goes out with a token that dies mid-flight.
+     * Cached for 80% of Bolt's expires_in (Bolt's guide), so a request never
+     * goes out with a token that dies mid-flight.
      */
     private function token(): string
     {
@@ -263,7 +264,7 @@ class BoltClient
         }
 
         $expiresIn = (int) ($response->json('expires_in') ?? 600);
-        Cache::put($key, $token, max(30, $expiresIn - 120));
+        Cache::put($key, $token, max(1, intdiv(max(1, $expiresIn) * 4, 5)));
 
         return $token;
     }

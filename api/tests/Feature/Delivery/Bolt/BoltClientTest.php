@@ -21,11 +21,11 @@ class BoltClientTest extends TestCase
         Sleep::fake();
     }
 
-    public function test_token_is_fetched_with_client_credentials_and_cached_until_two_minutes_before_expiry(): void
+    public function test_token_is_fetched_form_encoded_with_client_credentials_and_cached_for_80_percent_of_its_life(): void
     {
         Http::fake([
             self::TOKEN_URL => Http::response(['access_token' => 'tok-1', 'expires_in' => 600, 'token_type' => 'Bearer']),
-            self::SANDBOX.'/rides/estimations*' => Http::response(['estimations' => []]),
+            '*/rides/estimations*' => Http::response(['estimations' => []]),
         ]);
         $client = $this->boltClient();
 
@@ -34,16 +34,40 @@ class BoltClientTest extends TestCase
 
         Http::assertSentCount(3); // one token + two estimates
         Http::assertSent(fn (Request $r) => $r->url() === self::TOKEN_URL
+            && $r->isForm()
             && $r['grant_type'] === 'client_credentials'
             && $r['scope'] === 'ridebooker:api'
             && $r['client_id'] === 'test-client'
             && $r['client_secret'] === 'test-secret');
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'estimations') && $r->hasHeader('Authorization', 'Bearer tok-1'));
 
-        // 8 minutes later (10 min lifetime - 2 min margin) a new token is fetched.
-        $this->travel(8 * 60 + 1)->seconds();
+        // Still cached just before 80% of 600 s ...
+        $this->travel(479)->seconds();
         $client->estimate($this->stops());
-        Http::assertSentCount(5);
+        Http::assertSentCount(4);
+
+        // ... and replaced from 480 s on.
+        $this->travel(2)->seconds();
+        $client->estimate($this->stops());
+        Http::assertSentCount(6);
+    }
+
+    public function test_a_longer_token_lifetime_is_cached_for_80_percent_of_it_not_a_fixed_margin(): void
+    {
+        Http::fake([
+            self::TOKEN_URL => Http::response(['access_token' => 'tok-1', 'expires_in' => 3600, 'token_type' => 'Bearer']),
+            '*/rides/estimations*' => Http::response(['estimations' => []]),
+        ]);
+        $client = $this->boltClient();
+
+        $client->estimate($this->stops());
+        $this->travel(2879)->seconds();
+        $client->estimate($this->stops());
+        Http::assertSentCount(3); // still the first token at 2879 s
+
+        $this->travel(2)->seconds();
+        $client->estimate($this->stops());
+        Http::assertSentCount(5); // 2881 s > 80% of 3600 s: a new token
     }
 
     public function test_sandbox_calls_use_the_sandbox_prefix_and_uuid_and_live_calls_do_not(): void
@@ -200,6 +224,27 @@ class BoltClientTest extends TestCase
 
         $this->assertSame(6500.0, $receipt->amount);
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'receipt') && $r->hasHeader('Authorization', 'Bearer new'));
+    }
+
+    public function test_a_second_401_is_not_retried_again(): void
+    {
+        Http::fake([
+            self::TOKEN_URL => Http::sequence()
+                ->push(['access_token' => 'old', 'expires_in' => 600])
+                ->push(['access_token' => 'new', 'expires_in' => 600])
+                ->push(['access_token' => 'newer', 'expires_in' => 600]),
+            self::SANDBOX.'/rides/receipt*' => Http::response('', 401),
+        ]);
+
+        try {
+            $this->boltClient()->receipt('1001');
+            $this->fail('A second 401 must surface.');
+        } catch (BoltApiException $e) {
+            $this->assertSame(401, $e->status);
+            $this->assertTrue($e->isAccountProblem());
+        }
+
+        Http::assertSentCount(4); // token, receipt (401), new token, receipt (401): one retry only
     }
 
     public function test_dropped_connections_are_retried_then_reported_as_transient(): void
