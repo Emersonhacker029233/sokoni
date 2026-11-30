@@ -8,8 +8,9 @@ use Illuminate\Support\Facades\Http;
 /**
  * A stateful fake of the Bolt Ride Booker sandbox for feature tests.
  *
- * - `$this->boltEstimates` is what POST /rides/estimations answers (fresh
- *   fare_ids every call, like Bolt).
+ * - `$this->boltEstimates` are the categories POST /v2/rides/estimations
+ *   answers, priced for each payment method asked for (fresh fare_ids
+ *   every call, like Bolt).
  * - Each POST /rides/create books ride 1001, 1002, ... in state SEARCHING.
  * - `$this->boltState('1001', 'COMPLETED')` moves a ride, as the sandbox
  *   control endpoint would.
@@ -28,7 +29,7 @@ trait FakesBolt
     /** @var array<string, string> ride_id => Bolt state */
     protected array $boltRides = [];
 
-    /** @var list<array> estimation rows WITHOUT fare_id (added per call) */
+    /** @var list<array{vehicle_category: string, eta: ?int, price: array}> one per category; fare_ids are added per call */
     protected array $boltEstimates = [];
 
     /** @var array<string, list<array{status: int, code: ?string, body: array}>> */
@@ -201,12 +202,23 @@ trait FakesBolt
             parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
 
             return match ($operation) {
-                'estimate' => Http::response(['estimations' => array_map(function (array $row) {
-                    $fare = 'FARE-'.(count($this->boltFareIds) + 1);
-                    $this->boltFareIds[] = $fare;
+                // v2: one entry per category, one estimation per payment method asked for.
+                'estimate' => Http::response([
+                    'categories' => array_map(function (array $row) use ($request) {
+                        return [
+                            'vehicle_category' => 'other',
+                            'vehicle_option' => ['type' => $row['vehicle_category'], 'name' => ucfirst($row['vehicle_category']), 'description' => '', 'category_image_url' => 'https://bolt.eu/category.png'],
+                            'seats' => 4,
+                            'estimations' => array_map(function (string $method) use ($row) {
+                                $fare = 'FARE-'.(count($this->boltFareIds) + 1);
+                                $this->boltFareIds[] = $fare;
 
-                    return ['fare_id' => $fare, ...$row];
-                }, $this->boltEstimates)]),
+                                return ['payment_method' => $method, 'fare_id' => $fare, 'eta' => $row['eta'], 'price' => $row['price']];
+                            }, (array) ($request['payment_methods'] ?? [])),
+                        ];
+                    }, $this->boltEstimates),
+                    'stops' => $request['stops'] ?? [],
+                ]),
                 'create' => (function () use ($request) {
                     $id = (string) $this->boltNextRide++;
                     $this->boltRides[$id] = 'SEARCHING';

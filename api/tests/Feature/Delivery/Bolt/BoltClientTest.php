@@ -25,7 +25,7 @@ class BoltClientTest extends TestCase
     {
         Http::fake([
             self::TOKEN_URL => Http::response(['access_token' => 'tok-1', 'expires_in' => 600, 'token_type' => 'Bearer']),
-            '*/rides/estimations*' => Http::response(['estimations' => []]),
+            '*/rides/estimations*' => Http::response(['categories' => [], 'stops' => []]),
         ]);
         $client = $this->boltClient();
 
@@ -56,7 +56,7 @@ class BoltClientTest extends TestCase
     {
         Http::fake([
             self::TOKEN_URL => Http::response(['access_token' => 'tok-1', 'expires_in' => 3600, 'token_type' => 'Bearer']),
-            '*/rides/estimations*' => Http::response(['estimations' => []]),
+            '*/rides/estimations*' => Http::response(['categories' => [], 'stops' => []]),
         ]);
         $client = $this->boltClient();
 
@@ -78,7 +78,7 @@ class BoltClientTest extends TestCase
             }
 
             return Http::response(match (true) {
-                str_contains($r->url(), '/estimations') => ['estimations' => []],
+                str_contains($r->url(), '/estimations') => ['categories' => [], 'stops' => []],
                 str_contains($r->url(), '/receipt') => ['ride_id' => 1001, 'amount' => 1],
                 str_contains($r->url(), '/cancellation_fee') => ['cancellation_fee' => 0],
                 str_contains($r->url(), '/rides/create') => ['ride_id' => 1001],
@@ -118,47 +118,77 @@ class BoltClientTest extends TestCase
         ], $urls);
     }
 
-    public function test_estimation_can_go_back_to_v1_by_config(): void
+    public function test_estimation_asks_for_the_business_payment_method_with_the_stops(): void
     {
-        Http::fake([self::TOKEN_URL => $this->tokenResponse(), '*' => Http::response(['estimations' => []])]);
+        Http::fake([self::TOKEN_URL => $this->tokenResponse(), '*' => Http::response(['categories' => [], 'stops' => []])]);
 
-        $this->boltClient(['estimate_version' => 'v1'])->estimate($this->stops());
+        $this->boltClient()->estimate($this->stops());
+        $this->boltClient(['payment_method' => 'nonsense'])->estimate($this->stops());
 
-        Http::assertSent(fn (Request $r) => $r->url() === self::SANDBOX.'/rides/estimations?uuid=sandbox-uuid-1');
+        Http::assertSentCount(3);
+        $estimates = Http::recorded(fn (Request $r) => str_contains($r->url(), '/estimations'));
+        $this->assertCount(2, $estimates);
+        foreach ($estimates as [$request]) {
+            $this->assertSame(['stops' => $this->stops(), 'payment_methods' => ['business']], $request->data());
+        }
     }
 
-    public function test_an_estimation_answer_without_an_estimations_list_is_an_error_not_no_driver(): void
+    public function test_an_estimation_answer_without_a_categories_list_is_an_error_not_no_driver(): void
     {
-        Http::fake([self::TOKEN_URL => $this->tokenResponse(), '*' => Http::response(['categories' => []])]);
+        // The deprecated v1 shape.
+        Http::fake([self::TOKEN_URL => $this->tokenResponse(), '*' => Http::response(['estimations' => []])]);
 
         $this->expectException(BoltApiException::class);
-        $this->expectExceptionMessage('no estimations list in the v2 answer');
+        $this->expectExceptionMessage('no categories list in the v2 answer');
         $this->boltClient()->estimate($this->stops());
     }
 
-    public function test_estimates_parse_both_fare_id_spellings_and_the_amount_range_text(): void
+    public function test_v2_estimates_keep_each_categorys_row_for_the_payment_method(): void
     {
         Http::fake([
             self::TOKEN_URL => $this->tokenResponse(),
-            self::SANDBOX_V2.'/rides/estimations*' => Http::response(['estimations' => [
-                ['Fare_id' => 'F-1', 'vehicle_category' => 'comfort', 'eta' => 200, 'price' => ['amount' => '10.50-12.50', 'currency_code' => 'eur']],
-                ['fare_id' => 'F-2', 'vehicle_category' => 'bolt', 'eta' => null, 'price' => ['minimum_amount' => 4000, 'maximum_amount' => 5000, 'currency_code' => 'TZS']],
-            ]]),
+            self::SANDBOX_V2.'/rides/estimations*' => Http::response([
+                'categories' => [
+                    [
+                        // Bolt's own example: only the display text for the price.
+                        'vehicle_category' => 'comfort',
+                        'vehicle_option' => ['type' => 'comfort', 'seats' => 4, 'name' => 'Comfort', 'description' => 'Newer cars', 'category_image_url' => 'https://img'],
+                        'seats' => 4,
+                        'estimations' => [
+                            ['payment_method' => 'cash', 'fare_id' => 'F-CASH', 'eta' => 100, 'price' => ['amount' => '9.00-10.00', 'currency_code' => 'EUR']],
+                            ['payment_method' => 'business', 'fare_id' => 'F-1', 'eta' => 200, 'price' => ['amount' => '10.50–12.50€', 'currency_code' => 'eur']],
+                        ],
+                    ],
+                    [
+                        // vehicle_option.type replaces the vehicle_category enum.
+                        'vehicle_category' => 'other',
+                        'vehicle_option' => ['type' => 'bolt', 'name' => 'Bolt', 'description' => 'Affordable rides', 'category_image_url' => 'https://img'],
+                        'seats' => 4,
+                        'estimations' => [['payment_method' => 'business', 'fare_id' => 'F-2', 'eta' => null, 'price' => ['amount' => 'TSh 4,000–5,000', 'minimum_amount' => 4000, 'maximum_amount' => 5000, 'currency_code' => 'TZS']]],
+                    ],
+                    // No business row: not bookable for Sokoni.
+                    ['vehicle_category' => 'xl', 'vehicle_option' => ['type' => 'xl'], 'seats' => 6, 'estimations' => [['payment_method' => 'card', 'fare_id' => 'F-3', 'eta' => 60, 'price' => ['amount' => '20', 'currency_code' => 'EUR']]]],
+                    // A display text with thousands separators is not guessed at.
+                    ['vehicle_category' => 'van', 'vehicle_option' => ['type' => 'van'], 'seats' => 8, 'estimations' => [['payment_method' => 'business', 'fare_id' => 'F-4', 'eta' => 60, 'price' => ['amount' => 'TSh 9,000–11,000', 'currency_code' => 'TZS']]]],
+                ],
+                'stops' => $this->stops(),
+            ]),
         ]);
 
-        [$comfort, $bolt] = $this->boltClient()->estimate($this->stops());
+        [$comfort, $bolt, $van] = $this->boltClient()->estimate($this->stops());
 
-        $this->assertSame('F-1', $comfort->fareId);
-        $this->assertSame(10.5, $comfort->minAmount);
-        $this->assertSame(12.5, $comfort->maxAmount);
-        $this->assertSame('EUR', $comfort->currency);
+        $this->assertSame(['comfort', 'F-1', 10.5, 12.5, 'EUR'], [$comfort->category, $comfort->fareId, $comfort->minAmount, $comfort->maxAmount, $comfort->currency]);
         $this->assertTrue($comfort->isBookable());
         $this->assertSame(13, $comfort->customerFee());
+        $this->assertSame(['bolt', 4000.0, 5000.0], [$bolt->category, $bolt->minAmount, $bolt->maxAmount]);
         $this->assertFalse($bolt->isBookable(), 'a null ETA means the category cannot take a ride now');
+        $this->assertSame('van', $van->category);
+        $this->assertNull($van->maxAmount);
+        $this->assertFalse($van->isBookable());
         $this->assertArrayNotHasKey('fare_id', $comfort->toArray());
     }
 
-    public function test_create_sends_fare_rider_stops_and_note_and_returns_the_ride_id(): void
+    public function test_create_sends_fare_rider_stops_and_note_and_no_payment_method(): void
     {
         Http::fake([
             self::TOKEN_URL => $this->tokenResponse(),
@@ -168,21 +198,14 @@ class BoltClientTest extends TestCase
         $rideId = $this->boltClient()->createRide('FARE-X', ['name' => 'Duka la Juma', 'phone' => '+255754000111'], $this->stops(), 'Order SK1');
 
         $this->assertSame('1001', $rideId);
+        // Bolt's CreateRideRequest: fare_id, user, stops, note_to_driver. The fare_id carries the payment method.
         Http::assertSent(fn (Request $r) => $r->method() === 'POST' && str_contains($r->url(), '/rides/create?')
-            && $r['fare_id'] === 'FARE-X'
-            && $r['user'] === ['name' => 'Duka la Juma', 'phone' => '+255754000111']
-            && $r['stops'] === $this->stops()
-            && $r['note_to_driver'] === 'Order SK1'
-            && $r['payment_method'] === 'business');
-    }
-
-    public function test_an_empty_payment_method_setting_leaves_it_to_bolt(): void
-    {
-        Http::fake([self::TOKEN_URL => $this->tokenResponse(), self::SANDBOX.'/rides/create?uuid=*' => Http::response(['ride_id' => 1001])]);
-
-        $this->boltClient(['payment_method' => ''])->createRide('FARE-X', ['name' => 'Duka', 'phone' => '+255754000111'], $this->stops(), 'Order SK1');
-
-        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/rides/create?') && ! array_key_exists('payment_method', $r->data()));
+            && $r->data() === [
+                'fare_id' => 'FARE-X',
+                'user' => ['name' => 'Duka la Juma', 'phone' => '+255754000111'],
+                'stops' => $this->stops(),
+                'note_to_driver' => 'Order SK1',
+            ]);
     }
 
     public function test_ride_details_read_the_driver_and_tracking_link(): void
@@ -209,7 +232,7 @@ class BoltClientTest extends TestCase
             self::SANDBOX_V2.'/rides/estimations*' => Http::sequence()
                 ->push('', 429, ['Retry-After' => '1', 'x-bolt-error-code' => 'RATE'])
                 ->push('', 500, ['x-bolt-error-code' => 'INTERNAL'])
-                ->push(['estimations' => []]),
+                ->push(['categories' => [], 'stops' => []]),
         ]);
 
         $this->assertSame([], $this->boltClient()->estimate($this->stops()));

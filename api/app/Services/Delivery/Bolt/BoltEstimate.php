@@ -3,7 +3,8 @@
 namespace App\Services\Delivery\Bolt;
 
 /**
- * One vehicle category from POST /rides/estimations.
+ * One vehicle category from POST /reseller/v2/rides/estimations, priced
+ * for Sokoni's payment method.
  *
  * The fare_id is single use and expires after 5 minutes (Bolt docs), so it
  * lives only as long as the booking call that asked for it. Nothing that
@@ -20,21 +21,43 @@ final class BoltEstimate
         public readonly ?string $currency,
     ) {}
 
-    public static function fromArray(mixed $row): ?self
+    /**
+     * A v2 category: { vehicle_category, vehicle_option: { type, ... },
+     * estimations: [{ payment_method, fare_id, eta, price }] }. Null when
+     * Bolt has no estimation for $paymentMethod in it. The category name
+     * is `vehicle_option.type` (Bolt: it replaces `vehicle_category`).
+     */
+    public static function fromCategory(mixed $category, string $paymentMethod): ?self
     {
-        if (! is_array($row)) {
+        if (! is_array($category) || ! is_array($category['estimations'] ?? null)) {
             return null;
         }
 
-        // Bolt's own example capitalises it ("Fare_id"); accept either.
-        $fareId = $row['fare_id'] ?? $row['Fare_id'] ?? null;
+        $option = is_array($category['vehicle_option'] ?? null) ? $category['vehicle_option'] : [];
+        $name = $option['type'] ?? $category['vehicle_category'] ?? null;
+
+        foreach ($category['estimations'] as $row) {
+            if (is_array($row) && strtolower((string) ($row['payment_method'] ?? '')) === $paymentMethod) {
+                return self::fromArray($row, is_scalar($name) && (string) $name !== '' ? (string) $name : 'unknown');
+            }
+        }
+
+        return null;
+    }
+
+    /** One estimation row: { fare_id, eta, price: { amount, minimum_amount, maximum_amount, currency_code } }. */
+    public static function fromArray(array $row, string $category): self
+    {
+        $fareId = $row['fare_id'] ?? null;
         $price = is_array($row['price'] ?? null) ? $row['price'] : [];
         $min = self::number($price['minimum_amount'] ?? null);
         $max = self::number($price['maximum_amount'] ?? null);
 
-        // Only the "10.50-12.50" text: read the bounds from it.
+        // Only the display text ("10.50–12.50€"): read the bounds from it. A
+        // text it can't read unambiguously (thousands separators) leaves the
+        // price unknown, so the category is not booked.
         if (($min === null || $max === null) && is_string($price['amount'] ?? null)
-            && preg_match('/^\s*([\d.]+)\s*(?:-\s*([\d.]+))?\s*$/', $price['amount'], $m) === 1) {
+            && preg_match('/^[^\d,]*?([\d.]+)\s*(?:[-–]\s*[^\d,]*?([\d.]+))?[^\d,]*$/u', $price['amount'], $m) === 1) {
             $min ??= (float) $m[1];
             $max ??= isset($m[2]) && $m[2] !== '' ? (float) $m[2] : (float) $m[1];
         }
@@ -43,7 +66,7 @@ final class BoltEstimate
 
         return new self(
             is_scalar($fareId) && (string) $fareId !== '' ? (string) $fareId : null,
-            (string) ($row['vehicle_category'] ?? $row['category'] ?? 'unknown'),
+            $category,
             is_numeric($eta) ? (int) $eta : null,
             $min,
             $max,
