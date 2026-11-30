@@ -70,25 +70,77 @@ class BoltClientTest extends TestCase
         Http::assertSentCount(5); // 2881 s > 80% of 3600 s: a new token
     }
 
-    public function test_sandbox_calls_use_the_sandbox_prefix_and_uuid_and_live_calls_do_not(): void
+    public function test_estimation_is_on_v2_every_other_call_on_v1_and_sandbox_calls_carry_sandbox_and_uuid(): void
     {
-        Http::fake([
-            self::TOKEN_URL => $this->tokenResponse(),
-            '*' => Http::response(['estimations' => []]),
-        ]);
+        Http::fake(function (Request $r) {
+            if ($r->url() === self::TOKEN_URL) {
+                return $this->tokenResponse();
+            }
 
-        $this->boltClient()->estimate($this->stops());
+            return Http::response(match (true) {
+                str_contains($r->url(), '/estimations') => ['estimations' => []],
+                str_contains($r->url(), '/receipt') => ['ride_id' => 1001, 'amount' => 1],
+                str_contains($r->url(), '/cancellation_fee') => ['cancellation_fee' => 0],
+                $r->method() === 'POST' && str_contains($r->url(), '/rides?') || str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), '/rides') && $r->method() === 'POST' => ['ride_id' => 1001],
+                default => ['ride_id' => 1001, 'state' => 'SEARCHING', 'lat' => -6.8, 'lng' => 39.2],
+            });
+        });
+
+        foreach (['sandbox' => [], 'live' => ['env' => 'live', 'sandbox_uuid' => null]] as $env => $config) {
+            $client = $this->boltClient($config);
+            $client->estimate($this->stops());
+            $client->createRide('F', ['name' => 'Duka', 'phone' => '+255754000111'], $this->stops(), 'note');
+            $client->rideDetails('1001');
+            $client->driverLocation('1001');
+            $client->cancellationFee('1001');
+            $client->cancelRide('1001');
+            $client->receipt('1001');
+        }
+
+        $urls = Http::recorded()->map(fn ($pair) => $pair[0]->url())->reject(fn ($u) => $u === self::TOKEN_URL)->values()->all();
+        $sandbox = 'https://node.bolt.eu/ride-booker-api-sandbox/reseller';
+        $live = 'https://node.bolt.eu/ride-booker-api/reseller';
+        $this->assertSame([
+            "{$sandbox}/v2/sandbox/rides/estimations?uuid=sandbox-uuid-1",
+            "{$sandbox}/v1/sandbox/rides?uuid=sandbox-uuid-1",
+            "{$sandbox}/v1/sandbox/rides?ride_id=1001&uuid=sandbox-uuid-1",
+            "{$sandbox}/v1/sandbox/rides/location?ride_id=1001&uuid=sandbox-uuid-1",
+            "{$sandbox}/v1/sandbox/rides/cancellation_fee?ride_id=1001&uuid=sandbox-uuid-1",
+            "{$sandbox}/v1/sandbox/rides/cancel?uuid=sandbox-uuid-1",
+            "{$sandbox}/v1/sandbox/rides/receipt?ride_id=1001&uuid=sandbox-uuid-1",
+            "{$live}/v2/rides/estimations",
+            "{$live}/v1/rides",
+            "{$live}/v1/rides?ride_id=1001",
+            "{$live}/v1/rides/location?ride_id=1001",
+            "{$live}/v1/rides/cancellation_fee?ride_id=1001",
+            "{$live}/v1/rides/cancel",
+            "{$live}/v1/rides/receipt?ride_id=1001",
+        ], $urls);
+    }
+
+    public function test_estimation_can_go_back_to_v1_by_config(): void
+    {
+        Http::fake([self::TOKEN_URL => $this->tokenResponse(), '*' => Http::response(['estimations' => []])]);
+
+        $this->boltClient(['estimate_version' => 'v1'])->estimate($this->stops());
+
         Http::assertSent(fn (Request $r) => $r->url() === self::SANDBOX.'/rides/estimations?uuid=sandbox-uuid-1');
+    }
 
-        $this->boltClient(['env' => 'live', 'sandbox_uuid' => null])->estimate($this->stops());
-        Http::assertSent(fn (Request $r) => $r->url() === 'https://node.bolt.eu/ride-booker-api/reseller/v1/rides/estimations');
+    public function test_an_estimation_answer_without_an_estimations_list_is_an_error_not_no_driver(): void
+    {
+        Http::fake([self::TOKEN_URL => $this->tokenResponse(), '*' => Http::response(['categories' => []])]);
+
+        $this->expectException(BoltApiException::class);
+        $this->expectExceptionMessage('no estimations list in the v2 answer');
+        $this->boltClient()->estimate($this->stops());
     }
 
     public function test_estimates_parse_both_fare_id_spellings_and_the_amount_range_text(): void
     {
         Http::fake([
             self::TOKEN_URL => $this->tokenResponse(),
-            self::SANDBOX.'/rides/estimations*' => Http::response(['estimations' => [
+            self::SANDBOX_V2.'/rides/estimations*' => Http::response(['estimations' => [
                 ['Fare_id' => 'F-1', 'vehicle_category' => 'comfort', 'eta' => 200, 'price' => ['amount' => '10.50-12.50', 'currency_code' => 'eur']],
                 ['fare_id' => 'F-2', 'vehicle_category' => 'bolt', 'eta' => null, 'price' => ['minimum_amount' => 4000, 'maximum_amount' => 5000, 'currency_code' => 'TZS']],
             ]]),
@@ -120,7 +172,17 @@ class BoltClientTest extends TestCase
             && $r['fare_id'] === 'FARE-X'
             && $r['user'] === ['name' => 'Duka la Juma', 'phone' => '+255754000111']
             && $r['stops'] === $this->stops()
-            && $r['note_to_driver'] === 'Order SK1');
+            && $r['note_to_driver'] === 'Order SK1'
+            && $r['payment_method'] === 'business');
+    }
+
+    public function test_an_empty_payment_method_setting_leaves_it_to_bolt(): void
+    {
+        Http::fake([self::TOKEN_URL => $this->tokenResponse(), self::SANDBOX.'/rides?uuid=*' => Http::response(['ride_id' => 1001])]);
+
+        $this->boltClient(['payment_method' => ''])->createRide('FARE-X', ['name' => 'Duka', 'phone' => '+255754000111'], $this->stops(), 'Order SK1');
+
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/rides?') && ! array_key_exists('payment_method', $r->data()));
     }
 
     public function test_ride_details_read_the_driver_and_tracking_link(): void
@@ -144,7 +206,7 @@ class BoltClientTest extends TestCase
     {
         Http::fake([
             self::TOKEN_URL => $this->tokenResponse(),
-            self::SANDBOX.'/rides/estimations*' => Http::sequence()
+            self::SANDBOX_V2.'/rides/estimations*' => Http::sequence()
                 ->push('', 429, ['Retry-After' => '1', 'x-bolt-error-code' => 'RATE'])
                 ->push('', 500, ['x-bolt-error-code' => 'INTERNAL'])
                 ->push(['estimations' => []]),
@@ -163,7 +225,7 @@ class BoltClientTest extends TestCase
         Log::spy();
         Http::fake([
             self::TOKEN_URL => $this->tokenResponse(),
-            self::SANDBOX.'/rides/estimations*' => Http::response('', 500, [
+            self::SANDBOX_V2.'/rides/estimations*' => Http::response('', 500, [
                 'x-bolt-error-code' => 'RIDE_BOOKER_API_INTERNAL',
                 'x-bolt-error-message' => 'Boom',
                 'x-bolt-tracking' => 'trk-123',

@@ -49,6 +49,11 @@ return [
         // (docs/delivery/BOLT.md, "Confirm before going live").
         'sandbox_base_url' => env('BOLT_SANDBOX_BASE_URL', 'https://node.bolt.eu/ride-booker-api-sandbox'),
         'live_base_url' => env('BOLT_LIVE_BASE_URL', 'https://node.bolt.eu/ride-booker-api'),
+        // Bolt's current docs: estimation is /reseller/v2/..., every other call /reseller/v1/...
+        // BOLT_ESTIMATE_VERSION=v1 goes back to the older estimation endpoint.
+        'estimate_version' => env('BOLT_ESTIMATE_VERSION', 'v2'),
+        // Sent on every ride created: Sokoni's Bolt Business account pays. Empty = not sent.
+        'payment_method' => env('BOLT_PAYMENT_METHOD', 'business'),
         'paths' => [
             'cancel' => env('BOLT_CANCEL_PATH', 'rides/cancel'),
             // Bolt's ride-location endpoint (the driver's position, active

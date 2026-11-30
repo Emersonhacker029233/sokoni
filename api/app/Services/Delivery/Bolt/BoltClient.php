@@ -22,6 +22,8 @@ use Illuminate\Support\Sleep;
  *   go through is refused by Bolt rather than booking twice.
  * - Every failure is logged with x-bolt-error-code, x-bolt-error-message
  *   and x-bolt-tracking, the three values Bolt support asks for.
+ * - Paths: estimation is /reseller/v2/rides/estimations, every other call
+ *   /reseller/v1/... (Bolt's current docs; BOLT_ESTIMATE_VERSION).
  * - Sandbox (BOLT_ENV=sandbox): the same paths under /sandbox/, each with
  *   ?uuid=BOLT_SANDBOX_UUID. Live paths and base URLs are config values so
  *   they can be corrected without a code change (BOLT.md, "Confirm before
@@ -57,11 +59,18 @@ class BoltClient
      */
     public function estimate(array $stops): array
     {
-        $body = $this->send('estimate', 'POST', 'rides/estimations', json: ['stops' => $this->stops($stops)]);
+        // Bolt's current docs put estimation on v2 (every other call stays on v1).
+        $version = (string) ($this->config['estimate_version'] ?? 'v2');
+        $body = $this->send('estimate', 'POST', 'rides/estimations', json: ['stops' => $this->stops($stops)], version: $version);
+
+        // A changed answer must show up as an error to fix, never as "no driver available".
+        if (! is_array($body['estimations'] ?? null)) {
+            throw BoltApiException::malformed('estimate', "no estimations list in the {$version} answer");
+        }
 
         return array_values(array_filter(array_map(
-            fn ($row) => BoltEstimate::fromArray($row),
-            is_array($body['estimations'] ?? null) ? $body['estimations'] : [],
+            fn ($row) => is_array($row) ? BoltEstimate::fromArray($row) : null,
+            $body['estimations'],
         )));
     }
 
@@ -75,12 +84,15 @@ class BoltClient
      */
     public function createRide(string $fareId, array $rider, array $stops, string $noteToDriver): string
     {
-        $body = $this->send('create', 'POST', 'rides', json: [
+        $paymentMethod = (string) ($this->config['payment_method'] ?? 'business');
+        $body = $this->send('create', 'POST', 'rides', json: array_filter([
             'fare_id' => $fareId,
             'user' => ['name' => $rider['name'], 'phone' => $rider['phone']],
             'stops' => $this->stops($stops),
             'note_to_driver' => $noteToDriver,
-        ]);
+            // Sokoni's Bolt Business account pays; BOLT_PAYMENT_METHOD= (empty) leaves it to Bolt's default.
+            'payment_method' => $paymentMethod !== '' ? $paymentMethod : null,
+        ], fn ($v) => $v !== null));
 
         $rideId = $body['ride_id'] ?? null;
         if (! is_scalar($rideId) || (string) $rideId === '') {
@@ -175,12 +187,13 @@ class BoltClient
         ?string $sandboxPrefix = null,
         bool $withUuid = true,
         ?int $attempts = null,
+        string $version = 'v1',
     ): array {
         if ($withUuid && ! $this->isConfigured()) {
             throw BoltApiException::notConfigured($operation);
         }
 
-        $url = $this->url($path, $sandboxPrefix);
+        $url = $this->url($path, $sandboxPrefix, $version);
         if ($this->isSandbox() && $withUuid) {
             $query['uuid'] = (string) $this->config['sandbox_uuid'];
         }
@@ -286,14 +299,16 @@ class BoltClient
         return 'bolt:token:'.sha1(($this->config['client_id'] ?? '').'|'.($this->config['scope'] ?? ''));
     }
 
-    private function url(string $path, ?string $sandboxPrefix = null): string
+    /** {base}/reseller/{v1|v2}/[sandbox/]{path}: every sandbox call carries /sandbox/ (and ?uuid=, added in send()). */
+    private function url(string $path, ?string $sandboxPrefix = null, string $version = 'v1'): string
     {
         $base = rtrim((string) ($this->isSandbox()
             ? ($this->config['sandbox_base_url'] ?? 'https://node.bolt.eu/ride-booker-api-sandbox')
             : ($this->config['live_base_url'] ?? 'https://node.bolt.eu/ride-booker-api')), '/');
         $prefix = $sandboxPrefix ?? ($this->isSandbox() ? 'sandbox/' : '');
+        $version = preg_match('/^v\d+$/', $version) === 1 ? $version : 'v1';
 
-        return "{$base}/reseller/v1/{$prefix}".ltrim($path, '/');
+        return "{$base}/reseller/{$version}/{$prefix}".ltrim($path, '/');
     }
 
     /** @param list<array{lat: float, lng: float}> $stops */

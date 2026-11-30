@@ -22,6 +22,9 @@ trait FakesBolt
 
     protected const SANDBOX = 'https://node.bolt.eu/ride-booker-api-sandbox/reseller/v1/sandbox';
 
+    /** Estimation only (Bolt's current docs). */
+    protected const SANDBOX_V2 = 'https://node.bolt.eu/ride-booker-api-sandbox/reseller/v2/sandbox';
+
     /** @var array<string, string> ride_id => Bolt state */
     protected array $boltRides = [];
 
