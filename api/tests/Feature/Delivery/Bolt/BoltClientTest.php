@@ -208,6 +208,17 @@ class BoltClientTest extends TestCase
             ]);
     }
 
+    public function test_create_keeps_the_rider_name_and_note_within_bolts_limits(): void
+    {
+        Http::fake([self::TOKEN_URL => $this->tokenResponse(), self::SANDBOX.'/rides/create?uuid=*' => Http::response(['ride_id' => 1001])]);
+
+        $this->boltClient()->createRide('FARE-X', ['name' => '  '.str_repeat('Duka ', 20), 'phone' => '+255754000111'], $this->stops(), str_repeat('n', 800));
+
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/rides/create?')
+            && mb_strlen($r['user']['name']) === 50 && str_starts_with($r['user']['name'], 'Duka Duka')
+            && mb_strlen($r['note_to_driver']) === 700);
+    }
+
     public function test_ride_details_read_the_driver_and_tracking_link(): void
     {
         Http::fake([

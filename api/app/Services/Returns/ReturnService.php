@@ -8,6 +8,7 @@ use App\Models\ReturnRequest;
 use App\Models\ReturnRequestPhoto;
 use App\Models\User;
 use App\Services\Delivery\Bolt\BoltApiException;
+use App\Services\Delivery\Bolt\BoltPhone;
 use App\Services\Delivery\Bolt\BoltRideBooker;
 use App\Services\Delivery\Bolt\BoltRideDetails;
 use App\Services\Delivery\Bolt\BoltStates;
@@ -392,12 +393,13 @@ class ReturnService
             throw ReturnActionException::make('ride_booking_failed', 503);
         }
 
-        $phone = $return->order->delivery_phone ?: $buyer->phone;
+        // Bolt takes a mobile in E.164 only; anything else is sent as it is and Bolt's refusal is handled below.
+        $phone = BoltPhone::mobile($return->order->delivery_phone, $buyer->phone) ?? ($return->order->delivery_phone ?: $buyer->phone);
         try {
             $booking = $this->bolt->book(
                 $return->pickupPoint(),
                 $return->dropoffPoint(),
-                ['name' => mb_substr((string) ($buyer->name ?: 'Sokoni customer'), 0, 60), 'phone' => (string) $phone],
+                ['name' => (string) ($buyer->name ?: 'Sokoni customer'), 'phone' => (string) $phone],
                 mb_substr(sprintf(
                     'Sokoni RETURN of order %s. Collect parcel from customer, deliver to shop: %s %s. Rudisha mzigo dukani.',
                     $return->order->code,

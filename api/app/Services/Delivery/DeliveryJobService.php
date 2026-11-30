@@ -327,7 +327,7 @@ class DeliveryJobService
         $shop = $job->order->seller;
 
         return [
-            'name' => mb_substr((string) ($shop?->shop_name ?: 'Sokoni shop'), 0, 60),
+            'name' => (string) ($shop?->shop_name ?: 'Sokoni shop'),
             'phone' => (string) $this->shopPhone($job->order),
         ];
     }

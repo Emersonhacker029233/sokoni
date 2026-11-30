@@ -247,6 +247,16 @@ class ReturnFlowTest extends TestCase
         $this->assertNotSame($rideId, $return->fresh()->provider_ref);
     }
 
+    public function test_the_ride_back_gives_bolt_the_buyers_mobile_in_e164(): void
+    {
+        $return = $this->requestedReturn();
+        $return->order->forceFill(['delivery_phone' => '0754 123 456'])->save();
+        $this->asSeller($return)->postJson("/api/returns/{$return->id}/accept")->assertOk();
+        $this->asBuyer($return)->postJson("/api/returns/{$return->id}/book")->assertOk();
+
+        $this->assertSame('+255754123456', end($this->boltCreated)['user']['phone']);
+    }
+
     public function test_bolt_not_serving_the_buyer_tells_them_to_arrange_it_with_the_shop(): void
     {
         $return = $this->requestedReturn();

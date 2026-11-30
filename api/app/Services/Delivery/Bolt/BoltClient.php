@@ -34,6 +34,11 @@ use Illuminate\Support\Sleep;
  */
 class BoltClient
 {
+    /** Bolt's CreateRideRequest limits: user.name and note_to_driver. */
+    public const RIDER_NAME_MAX = 50;
+
+    public const NOTE_TO_DRIVER_MAX = 700;
+
     public function __construct(private readonly array $config) {}
 
     public static function fromConfig(): self
@@ -86,8 +91,9 @@ class BoltClient
      * Books the ride. $stops must be exactly the stops the fare_id was
      * estimated for, or Bolt refuses it. No payment method is sent: Bolt's
      * create request has none, the fare_id carries the one it was estimated for.
+     * The rider's name and the note are cut to Bolt's limits (50 and 700).
      *
-     * @param  array{name: string, phone: string}  $rider
+     * @param  array{name: string, phone: string}  $rider  phone: a mobile in E.164 (BoltPhone)
      * @param  list<array{lat: float, lng: float}>  $stops
      * @return string Bolt's ride_id
      */
@@ -95,9 +101,9 @@ class BoltClient
     {
         $body = $this->send('create', 'POST', 'rides/create', json: [
             'fare_id' => $fareId,
-            'user' => ['name' => $rider['name'], 'phone' => $rider['phone']],
+            'user' => ['name' => mb_substr(trim($rider['name']), 0, self::RIDER_NAME_MAX), 'phone' => $rider['phone']],
             'stops' => $this->stops($stops),
-            'note_to_driver' => $noteToDriver,
+            'note_to_driver' => mb_substr($noteToDriver, 0, self::NOTE_TO_DRIVER_MAX),
         ]);
 
         $rideId = $body['ride_id'] ?? null;
