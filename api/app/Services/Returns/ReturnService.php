@@ -476,7 +476,7 @@ class ReturnService
             'provider_state' => $details->state,
             'provider_driver' => $driver === null ? null : json_encode($driver),
             'ride_status' => $rideStatus,
-            'ride_failure_reason' => in_array($rideStatus, ['failed', 'no_driver_found'], true) ? strtolower($details->state) : null,
+            'ride_failure_reason' => in_array($rideStatus, ['failed', 'no_driver_found'], true) ? ($details->isFraud() ? 'fraud_detected' : strtolower($details->state)) : null,
             'picked_up_at' => $pickedUp,
             'last_polled_at' => now(),
             'updated_at' => now(),

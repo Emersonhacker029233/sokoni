@@ -36,10 +36,13 @@ return [
         'env' => env('BOLT_ENV', 'sandbox'),
         // From `php artisan bolt:sandbox create` (sandbox only).
         'sandbox_uuid' => env('BOLT_SANDBOX_UUID'),
-        // Bearer token Bolt sends on POST /api/webhooks/bolt once they enable
-        // webhooks for the account (live only). Empty = the webhook answers 404.
+        // Bearer token Bolt sends on POST /api/webhooks/bolt. One per server:
+        // the staging (sandbox) server's token is never the production one.
+        // A live server ignores sandbox events; a sandbox server only takes
+        // events of its own BOLT_SANDBOX_UUID. Empty = the webhook answers 404.
         'webhook_token' => env('BOLT_WEBHOOK_TOKEN'),
-        // Bolt's documented webhook source IPs. Empty = no IP check.
+        // Bolt's documented webhook source IPs, checked with BOLT_ENV=live
+        // only (Bolt documents no sandbox IPs). Empty = no IP check.
         'webhook_ips' => env('BOLT_WEBHOOK_IPS', '18.197.164.122,18.184.149.227,3.120.3.19'),
 
         'token_url' => env('BOLT_TOKEN_URL', 'https://oidc.bolt.eu/token'),

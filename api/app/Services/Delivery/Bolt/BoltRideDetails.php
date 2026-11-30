@@ -8,6 +8,11 @@ namespace App\Services\Delivery\Bolt;
  * SEARCHING, DRIVER_ON_ROUTE_TO_CLIENT, ARRIVED_AT_CLIENT,
  * DRIVING_WITH_CLIENT, COMPLETED, NO_DRIVER_FOUND, CANCELLED,
  * CLIENT_CANCELLED, CLIENT_DID_NOT_SHOW, PAYMENT_BOOKING_FAILED.
+ * Unknown fields are ignored; an unknown state is kept as it came.
+ *
+ * `reason` is why Bolt ended the ride when it says so, e.g. FRAUD_DETECTED
+ * on a CANCELLED ride (read from `reason`, `cancellation_reason` or
+ * `state_reason` until the field is checked against Bolt's OpenAPI file).
  */
 final class BoltRideDetails
 {
@@ -21,6 +26,7 @@ final class BoltRideDetails
         public readonly ?string $driverPicture = null,
         public readonly ?string $plate = null,
         public readonly ?string $model = null,
+        public readonly ?string $reason = null,
     ) {}
 
     public static function fromArray(array $body): self
@@ -28,6 +34,7 @@ final class BoltRideDetails
         $vehicle = is_array($body['vehicle'] ?? null) ? array_change_key_case($body['vehicle'], CASE_LOWER) : [];
         $text = fn (mixed $v) => is_scalar($v) && trim((string) $v) !== '' ? trim((string) $v) : null;
         $eta = $body['eta_to_client'] ?? null;
+        $reason = $text($body['reason'] ?? $body['cancellation_reason'] ?? $body['state_reason'] ?? null);
 
         return new self(
             (string) ($body['ride_id'] ?? ''),
@@ -39,7 +46,13 @@ final class BoltRideDetails
             $text($vehicle['driver_picture'] ?? null),
             $text($vehicle['car_reg_number'] ?? null),
             $text($vehicle['car_model'] ?? null),
+            $reason === null ? null : strtoupper($reason),
         );
+    }
+
+    public function isFraud(): bool
+    {
+        return $this->reason === 'FRAUD_DETECTED';
     }
 
     /**

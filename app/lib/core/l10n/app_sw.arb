@@ -709,6 +709,7 @@
   "deliveryBoltBookingFailed": "Hatukuweza kuagiza dereva wa Bolt. Jaribu tena, chagua kuchukua mwenyewe, au ghairi. Ada ya usafirishaji iliyolipwa inarudishwa.",
   "deliveryBoltCancelledByBolt": "Bolt imeghairi safari kabla mzigo haujachukuliwa. Agiza tena, chagua kuchukua mwenyewe, au ghairi.",
   "deliveryBoltCancelledInTransit": "Safari ya Bolt imeisha mzigo wako ukiwa garini. Huduma kwa wateja ya Sokoni itawasiliana nawe.",
+  "deliveryBoltStoppedForReview": "Bolt imesimamisha safari hii kwa ukaguzi wa usalama. Huduma kwa wateja ya Sokoni itawasiliana nawe kuhusu oda yako.",
   "deliveryBoltDriverTitle": "Dereva wako wa Bolt",
   "deliveryBoltEta": "Takriban dakika {minutes}",
   "deliveryBoltNotServiced": "Bolt bado haisafirishi njia hii. Chagua kuchukua mwenyewe au ghairi.",

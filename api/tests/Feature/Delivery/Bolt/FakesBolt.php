@@ -47,6 +47,9 @@ trait FakesBolt
 
     protected int $boltNextRide = 1001;
 
+    /** @var array<string, string> ride_id => why Bolt ended it (FRAUD_DETECTED ...), shown in the ride details */
+    protected array $boltReasons = [];
+
     /** What GET /rides/cancellation_fee answers (field names to confirm against Bolt's OpenAPI file). */
     protected array $boltCancellationFee = ['cancellation_fee' => 1500, 'currency_code' => 'TZS'];
 
@@ -112,6 +115,7 @@ trait FakesBolt
             ] : null,
             'payment_method' => 'business',
             'created' => '2026-11-17T10:00:00.000Z',
+            'reason' => $this->boltReasons[$rideId] ?? null,
         ], fn ($v) => $v !== null);
     }
 

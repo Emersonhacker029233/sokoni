@@ -270,9 +270,10 @@ class ReturnFlowTest extends TestCase
         $rideId = $return->fresh()->provider_ref;
         $this->boltState($rideId, 'COMPLETED');
 
+        // A sandbox event of this server's own sandbox (BOLT_SANDBOX_UUID).
         $this->withServerVariables(['REMOTE_ADDR' => '18.197.164.122'])
-            ->withHeaders(['Authorization' => 'Bearer hook-secret'])
-            ->postJson('/api/webhooks/bolt', ['ride_id' => (int) $rideId, 'type' => 'ON_DEMAND', 'state' => 'COMPLETED'])
+            ->withHeaders(['Authorization' => 'Bearer hook-secret', 'X-Bolt-Environment' => 'Sandbox'])
+            ->postJson('/api/webhooks/bolt', ['ride_id' => (int) $rideId, 'type' => 'ON_DEMAND', 'state' => 'COMPLETED', 'event_sandbox_id' => 'sandbox-uuid-1'])
             ->assertOk()->assertJson(['handled' => true]);
 
         $this->assertSame('received', $return->fresh()->status);

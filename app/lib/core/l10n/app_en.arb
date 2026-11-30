@@ -1348,6 +1348,8 @@
   "@deliveryBoltCancelledByBolt": {},
   "deliveryBoltCancelledInTransit": "The Bolt trip ended with your parcel on board. Sokoni support will contact you.",
   "@deliveryBoltCancelledInTransit": {},
+  "deliveryBoltStoppedForReview": "Bolt stopped this trip for a safety review. Sokoni support will contact you about your order.",
+  "@deliveryBoltStoppedForReview": {},
   "deliveryBoltDriverTitle": "Your Bolt driver",
   "@deliveryBoltDriverTitle": {},
   "deliveryBoltEta": "About {minutes} min away",

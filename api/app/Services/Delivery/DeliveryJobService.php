@@ -460,6 +460,10 @@ class DeliveryJobService
         if ($target['status'] === $job->status || ! $job->canTransitionTo($target['status'])) {
             return $job;
         }
+        if ($target['status'] === 'failed' && $details->isFraud()) {
+            // Bolt ended the ride as fraud: not something the buyer may simply book again.
+            $target['failure_reason'] = 'fraud_detected';
+        }
 
         $attributes = ['failure_reason' => $target['failure_reason']];
         if (in_array($target['status'], ['on_the_way', 'delivered'], true) && $job->picked_up_at === null) {
@@ -479,7 +483,7 @@ class DeliveryJobService
             return $job->fresh(); // changed by someone else in the meantime
         }
 
-        if (in_array($target['failure_reason'], ['provider_cancelled_in_transit', 'client_cancelled_in_transit', 'ride_inactive_in_transit', 'payment_booking_failed'], true)) {
+        if (in_array($target['failure_reason'], ['provider_cancelled_in_transit', 'client_cancelled_in_transit', 'ride_inactive_in_transit', 'payment_booking_failed', 'fraud_detected'], true)) {
             Log::critical("[bolt] job #{$job->id} (order {$job->order->code}) failed: {$target['failure_reason']}. Support must act.", [
                 'ride_id' => $job->provider_ref, 'bolt_state' => $details->state,
             ]);

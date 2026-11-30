@@ -61,6 +61,7 @@ String deliveryProblemBody(AppLocalizations l10n, String? reason) => switch (rea
   'shop_no_show' => l10n.deliveryBoltShopNoShow,
   'provider_cancelled_in_transit' || 'client_cancelled_in_transit' || 'ride_inactive_in_transit' => l10n.deliveryBoltCancelledInTransit,
   'booking_failed' || 'quote_failed' || 'payment_booking_failed' || 'shop_phone_invalid' => l10n.deliveryBoltBookingFailed,
+  'fraud_detected' => l10n.deliveryBoltStoppedForReview,
   _ => l10n.deliveryBoltCancelledByBolt,
 };
 
