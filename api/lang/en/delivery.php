@@ -27,6 +27,7 @@ return [
         'quote_unavailable' => 'We could not get a delivery price from Bolt just now. Try again in a moment.',
         'area_not_serviced' => 'Bolt does not deliver in this area yet. Choose pickup instead.',
         'no_driver_available' => 'No Bolt driver is available nearby right now. Try again shortly or choose pickup.',
+        'shop_phone_invalid' => 'The Bolt driver calls your shop on a mobile number, and your account has no valid one. Add one (e.g. 0754 123 456) in Settings > Phone number, or as your WhatsApp number in Edit profile, then accept the order again.',
     ],
 
     'push' => [
@@ -53,5 +54,8 @@ return [
         'seller_failed' => ['title' => 'Delivery problem', 'body' => 'The Bolt delivery of order :code did not complete. Sokoni support will help if the parcel left your shop.'],
         'seller_cancelled' => ['title' => 'Delivery cancelled', 'body' => 'The delivery of order :code was cancelled. Do not hand it over.'],
         'seller_payment_expired' => ['title' => 'Order cancelled', 'body' => 'Order :code was cancelled because the buyer did not pay the delivery fee in time. Do not prepare it.'],
+        'seller_fix_phone' => ['title' => 'Add a mobile number for Bolt', 'body' => 'Bolt drivers call your shop on a mobile number. Add one in Settings > Phone number, or as your WhatsApp number in Edit profile, so you can accept delivery order :code.'],
+        'seller_fix_phone_booking' => ['title' => 'Bolt could not use your number', 'body' => 'Bolt could not book a driver for order :code because your shop has no valid mobile number. Fix it in Settings > Phone number or Edit profile > WhatsApp number; the buyer can then book again.'],
+        'buyer_shop_phone' => ['title' => 'Bolt driver not booked yet', 'body' => 'Bolt needs a working phone number for :shop before it can collect order :code. We have asked the shop to fix it. Try again shortly, switch to pickup, or cancel. A paid delivery fee is refunded.'],
     ],
 ];

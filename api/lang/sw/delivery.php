@@ -27,6 +27,7 @@ return [
         'quote_unavailable' => 'Hatukuweza kupata bei ya usafirishaji kutoka Bolt kwa sasa. Jaribu tena baada ya muda mfupi.',
         'area_not_serviced' => 'Bolt bado haisafirishi eneo hili. Chagua kuchukua mwenyewe badala yake.',
         'no_driver_available' => 'Hakuna dereva wa Bolt aliye karibu kwa sasa. Jaribu tena baadaye au chagua kuchukua mwenyewe.',
+        'shop_phone_invalid' => 'Dereva wa Bolt hupiga simu dukani kwako kwa namba ya simu ya mkononi, na akaunti yako haina namba sahihi. Ongeza moja (mfano 0754 123 456) kwenye Mipangilio > Nambari ya simu, au kama Namba ya WhatsApp kwenye Hariri Wasifu, kisha ukubali oda tena.',
     ],
 
     'push' => [
@@ -53,5 +54,8 @@ return [
         'seller_failed' => ['title' => 'Tatizo la usafirishaji', 'body' => 'Usafirishaji wa Bolt wa oda :code haukukamilika. Huduma kwa wateja ya Sokoni itasaidia kama mzigo ulitoka dukani kwako.'],
         'seller_cancelled' => ['title' => 'Usafirishaji umeghairiwa', 'body' => 'Usafirishaji wa oda :code umeghairiwa. Usiukabidhi.'],
         'seller_payment_expired' => ['title' => 'Oda imeghairiwa', 'body' => 'Oda :code imeghairiwa kwa sababu mnunuzi hakulipa ada ya usafirishaji kwa wakati. Usiiandae.'],
+        'seller_fix_phone' => ['title' => 'Ongeza namba ya simu kwa ajili ya Bolt', 'body' => 'Madereva wa Bolt hupiga simu dukani kwako kwa namba ya simu ya mkononi. Ongeza moja kwenye Mipangilio > Nambari ya simu, au kama Namba ya WhatsApp kwenye Hariri Wasifu, ili uweze kukubali oda ya usafirishaji :code.'],
+        'seller_fix_phone_booking' => ['title' => 'Bolt haikuweza kutumia namba yako', 'body' => 'Bolt haikuweza kuagiza dereva wa oda :code kwa sababu duka lako halina namba sahihi ya simu ya mkononi. Irekebishe kwenye Mipangilio > Nambari ya simu au Hariri Wasifu > Namba ya WhatsApp; kisha mnunuzi ataweza kuagiza tena.'],
+        'buyer_shop_phone' => ['title' => 'Dereva wa Bolt bado hajaagizwa', 'body' => 'Bolt inahitaji namba ya simu inayofanya kazi ya :shop kabla ya kuchukua oda :code. Tumeliomba duka liirekebishe. Jaribu tena baadaye, chagua kuchukua mwenyewe, au ghairi. Ada ya usafirishaji iliyolipwa inarudishwa.'],
     ],
 ];

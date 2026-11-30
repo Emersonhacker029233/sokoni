@@ -6,6 +6,7 @@ use App\Models\DeliveryJob;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\Delivery\Bolt\BoltApiException;
+use App\Services\Delivery\Bolt\BoltPhone;
 use App\Services\Delivery\Bolt\BoltRideBooker;
 use App\Services\Delivery\Bolt\BoltRideDetails;
 use App\Services\Delivery\Bolt\BoltStates;
@@ -38,14 +39,60 @@ class DeliveryJobService
     /** cancel_reason for jobs whose delivery fee was not paid in time. */
     public const PAYMENT_TIMEOUT = 'payment_timeout';
 
+    /** failure_reason when Bolt can't book because the shop has no usable mobile number. */
+    public const SHOP_PHONE_INVALID = 'shop_phone_invalid';
+
     public function __construct(
         private readonly DeliveryStateMachine $stateMachine,
         private readonly BoltRideBooker $bolt,
+        private readonly DeliveryMessages $messages,
     ) {}
 
     public static function enabled(): bool
     {
         return (bool) config('delivery.enabled');
+    }
+
+    /**
+     * Bolt's rider is the shop, and Bolt books only for a mobile number in
+     * E.164. Checked when the shop accepts a Bolt delivery order, so the
+     * buyer is never asked to pay for a delivery that can't be booked: the
+     * accept is refused with a message saying what to fix, and the shop
+     * owner also gets it in the inbox (at most once an hour). Every other
+     * order, and every order while BOLT_ENABLED=false, passes untouched.
+     *
+     * @throws DeliveryActionException shop_phone_invalid (422)
+     */
+    public function ensureShopPhoneForBolt(Order $order): void
+    {
+        if (! self::enabled() || ! $order->isDispatch() || $order->delivery_method !== 'delivery') {
+            return;
+        }
+
+        $order->loadMissing('seller.user');
+        if ($this->shopPhone($order) !== null) {
+            return;
+        }
+
+        $owner = $order->seller?->user;
+        if ($owner !== null) {
+            $this->messages->shopPhoneNeeded($owner, $order);
+        }
+        Log::warning("[delivery] shop #{$order->seller_id} tried to accept Bolt order #{$order->id} without a mobile number");
+
+        throw new DeliveryActionException(
+            self::SHOP_PHONE_INVALID,
+            __('delivery.errors.shop_phone_invalid', [], $owner?->preferredLocale()),
+            422,
+        );
+    }
+
+    /** The shop's number for Bolt: the owner's phone, else the shop's WhatsApp, as a mobile E.164. */
+    private function shopPhone(Order $order): ?string
+    {
+        $shop = $order->seller;
+
+        return BoltPhone::mobile($shop?->user?->phone, $shop?->whatsapp);
     }
 
     /*
@@ -223,11 +270,24 @@ class DeliveryJobService
             return $job;
         }
 
+        // Checked at accept; a number removed since then is not sent to Bolt to be refused.
+        if ($this->shopPhone($job->order) === null) {
+            return $this->giveUp($job, self::SHOP_PHONE_INVALID, ['awaiting_ready']);
+        }
+
         try {
             $booking = $this->bolt->book($job->pickupPoint(), $job->dropoffPoint(), $this->shopAsRider($job), $this->noteToDriver($job));
         } catch (DeliveryUnavailableException $e) {
             return $this->giveUp($job, $e->reason, ['awaiting_ready']);
         } catch (BoltApiException $e) {
+            if ($e->is('INVALID_PHONE_NUMBER')) {
+                // Bolt refused the shop's number: the shop owner is told to fix it, the buyer may book again after.
+                $this->stateMachine->record($job, null, 'system', 'provider_error', note: $e->getMessage(), meta: $e->context());
+                Log::error("[bolt] Bolt refused the phone number of shop #{$job->order->seller_id} on job #{$job->id}", $e->context());
+
+                return $this->giveUp($job, self::SHOP_PHONE_INVALID, ['awaiting_ready']);
+            }
+
             return $this->postpone($job, $e, 'booking_failed');
         }
 
@@ -264,7 +324,7 @@ class DeliveryJobService
 
         return [
             'name' => mb_substr((string) ($shop?->shop_name ?: 'Sokoni shop'), 0, 60),
-            'phone' => (string) ($shop?->user?->phone ?: $shop?->whatsapp ?: ''),
+            'phone' => (string) $this->shopPhone($job->order),
         ];
     }
 

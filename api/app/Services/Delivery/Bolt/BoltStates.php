@@ -76,6 +76,6 @@ final class BoltStates
     /** Reasons the buyer can fix by booking again (the parcel is still at the shop). */
     public static function retryable(?string $failureReason): bool
     {
-        return in_array($failureReason, ['no_driver_found', 'shop_no_show', 'payment_booking_failed', 'provider_cancelled', 'client_cancelled', 'booking_failed', 'quote_failed', 'no_driver_available'], true);
+        return in_array($failureReason, ['no_driver_found', 'shop_no_show', 'payment_booking_failed', 'provider_cancelled', 'client_cancelled', 'booking_failed', 'quote_failed', 'no_driver_available', 'shop_phone_invalid'], true);
     }
 }

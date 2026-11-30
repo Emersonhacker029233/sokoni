@@ -12,6 +12,7 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Notifications\OrderPlacedNotification;
 use App\Notifications\OrderStatusUpdatedNotification;
+use App\Services\Delivery\DeliveryJobService;
 use App\Services\Moderation\BlockList;
 use App\Services\Push\PushNotifier;
 use App\Support\DeliveryAccess;
@@ -178,6 +179,11 @@ class OrderController extends Controller
             throw ValidationException::withMessages([
                 'status' => "Cannot move an order from '{$order->status}' to '{$status}'.",
             ]);
+        }
+
+        // A Bolt delivery order needs a shop mobile number Bolt can book with (422 with what to fix).
+        if ($status === 'accepted' && DeliveryJobService::enabled()) {
+            app(DeliveryJobService::class)->ensureShopPhoneForBolt($order);
         }
 
         // forceFill: status/timestamp columns are deliberately excluded from
