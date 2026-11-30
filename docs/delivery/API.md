@@ -144,7 +144,7 @@ The buyer's live map. **Buyer only** (`403` for the shop or anyone else; `404` o
 ```
 
 - `active`: the Bolt ride is running (`pending_driver` to `on_the_way`). False once it is delivered, cancelled or failed, or before it is booked.
-- `location`: from Bolt's ride-location endpoint, only from `driver_assigned` until the ride completes. `bearing` and `recorded_at` are null when Bolt doesn't send them.
+- `location`: from Bolt's ride-location endpoint, only from `driver_assigned` until the ride completes. `bearing` is null when Bolt doesn't send it; `recorded_at` is when Sokoni fetched the point (Bolt sends no time).
 - `stale`: `location` is the last known position (kept 15 minutes) because Bolt couldn't give a fresh one now.
 - `reason`: `no_driver_yet` (Bolt still searching), `driver_not_located` (Bolt's `UNABLE_TO_LOCATE_DRIVER`), `rate_limited` (Bolt answered 429; not asked again for its `Retry-After`, 5 to 30 s), `ride_ended` (Bolt says the ride is no longer active; the next poll's ride-details read moves the delivery on), `unavailable` (any other Bolt error), `ride_not_active`, or null.
 - `eta`: before pickup, Bolt's own ETA to the shop (`to: "shop"`, `source: "bolt"`); with the parcel in the car, Bolt gives none, so a rough one from the straight-line distance to the customer × 1.4 at 20 km/h (`to: "customer"`, `source: "estimate"`). Null otherwise.
@@ -184,7 +184,7 @@ Accepting a Bolt delivery order needs a shop mobile number Bolt can book with (t
 
 ## Bolt webhook: `POST /webhooks/bolt`
 
-For Bolt only ([BOLT.md](BOLT.md) § 4, "Webhooks"). `Authorization: Bearer <BOLT_WEBHOOK_TOKEN>`; on a live server also from `BOLT_WEBHOOK_IPS`. Body `{ "ride_id": 123, "type": "ON_DEMAND", "state": "COMPLETED" }`, optionally with `event_id`, `event_type`, `reason` and, for sandbox events, `event_sandbox_id` (plus header `X-Bolt-Environment: Sandbox`); fields may also sit inside `data`. Sokoni reads the ride back from Bolt (at most every 10 s per ride) and applies that, never the body's state. `200` for everything it accepts or ignores (`{ received, handled, ignored?, duplicate? }`): unknown rides, other ride types, no `ride_id`, repeats, sandbox events on a live server, other sandboxes; `401` for a wrong token, `403` for an unknown IP (live); `404` while Bolt is off or no token is set. Throttled at 120/min.
+For Bolt only ([BOLT.md](BOLT.md) § 4, "Webhooks"). `Authorization: Bearer <BOLT_WEBHOOK_TOKEN>`; on a live server also from `BOLT_WEBHOOK_IPS`. Body: Bolt's `ride.state_changed.v1`, `{ "event_id": "…", "event_type": "ride.state_changed.v1", "ride_id": 123, "type": "ON_DEMAND", "state": "COMPLETED" }`, optionally with `reason` (`FRAUD_DETECTED`) and, for sandbox events, `event_sandbox_id` (plus header `X-Bolt-Environment: Sandbox`); other fields are ignored. Sokoni reads the ride back from Bolt (at most every 10 s per ride) and applies that, never the body's state. `200` for everything it accepts or ignores (`{ received, handled, ignored?, duplicate? }`): unknown rides, other ride types, no `ride_id`, repeats, sandbox events on a live server, other sandboxes; `401` for a wrong token, `403` for an unknown IP (live); `404` while Bolt is off or no token is set. Throttled at 120/min.
 
 ## Pushes (FCM `data`, all strings, plus an inbox entry)
 

@@ -61,8 +61,8 @@ class BoltSandbox extends Command
     /**
      * A sandbox call refused for the sandbox itself rather than for a ride:
      * Bolt names the sandbox or uuid, or answers 404/410 without saying the
-     * ride is missing. (Bolt's exact code is to be confirmed against its
-     * OpenAPI file; these checks cover either form.)
+     * ride is missing. (Neither Bolt's guide nor its OpenAPI file gives the
+     * code for an expired sandbox; these checks cover either form.)
      */
     public static function sandboxGone(BoltApiException $e): bool
     {

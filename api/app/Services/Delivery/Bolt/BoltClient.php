@@ -25,9 +25,9 @@ use Illuminate\Support\Sleep;
  * - Paths (Bolt's OpenAPI file): estimation is /reseller/v2/rides/estimations,
  *   every other call /reseller/v1/rides/...
  * - Sandbox (BOLT_ENV=sandbox): the same paths under /sandbox/, each with
- *   ?uuid=BOLT_SANDBOX_UUID. Live paths and base URLs are config values so
- *   they can be corrected without a code change (BOLT.md, "Confirm before
- *   going live").
+ *   ?uuid=BOLT_SANDBOX_UUID (Bolt's guide; Bolt has no sandbox OpenAPI
+ *   file). Base URLs and some paths are config values so a change at Bolt
+ *   can be followed without a code change.
  *
  * Credentials come from .env only (config/delivery.php). Nothing here is
  * ever logged with a token or secret.

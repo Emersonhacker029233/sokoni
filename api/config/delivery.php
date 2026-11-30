@@ -47,9 +47,9 @@ return [
 
         'token_url' => env('BOLT_TOKEN_URL', 'https://oidc.bolt.eu/token'),
         'scope' => 'ridebooker:api',
-        // The sandbox base is from Bolt's docs. Check the live base and the
-        // cancel path against Bolt's Swagger file before BOLT_ENV=live
-        // (docs/delivery/BOLT.md, "Confirm before going live").
+        // Bases and paths are from Bolt's production OpenAPI file and guide
+        // (docs/delivery/bolt-api/). They stay config values so a change at
+        // Bolt can be followed without a release.
         'sandbox_base_url' => env('BOLT_SANDBOX_BASE_URL', 'https://node.bolt.eu/ride-booker-api-sandbox'),
         'live_base_url' => env('BOLT_LIVE_BASE_URL', 'https://node.bolt.eu/ride-booker-api'),
         // The payment method estimates ask for (business, cash or card); the
@@ -57,10 +57,7 @@ return [
         'payment_method' => env('BOLT_PAYMENT_METHOD', 'business'),
         'paths' => [
             'cancel' => env('BOLT_CANCEL_PATH', 'rides/cancel'),
-            // Bolt's ride-location endpoint (the driver's position, active
-            // rides only). Bolt's PDF names it but leaves the path to the
-            // Swagger file: GET {base}/reseller/v1/{path}?ride_id=... Check it
-            // before relying on live tracking (BOLT.md, "Confirm before going live").
+            // The driver's position, active rides only: GET {base}/reseller/v1/{path}?ride_id=...
             'location' => env('BOLT_LOCATION_PATH', 'rides/location'),
             // What a cancel would cost Sokoni, asked before every cancel (admin only).
             'cancellation_fee' => env('BOLT_CANCELLATION_FEE_PATH', 'rides/cancellation_fee'),

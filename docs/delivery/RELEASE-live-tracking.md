@@ -62,7 +62,7 @@ The new code is live from this moment. Do steps 4 and 5 straight away.
 
 ```
 # APPLE_ANDROID_PACKAGE=tz.co.sokoni.sokoni     (where /auth/apple/callback sends Android users back)
-# BOLT_LOCATION_PATH=rides/location             (Bolt's live-location endpoint; check against Bolt's Swagger before BOLT_ENV=live)
+# BOLT_LOCATION_PATH=rides/location             (Bolt's live-location endpoint, as in its OpenAPI file)
 # BOLT_LOCATION_CACHE_SECONDS=5                 (at most one Bolt location call per ride in this many seconds)
 ```
 
