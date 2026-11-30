@@ -200,7 +200,7 @@ class BoltTrackingTest extends TestCase
     {
         $job = $this->bookedJob();
         $buyer = $job->order->buyer;
-        $count = fn () => Http::recorded(fn (Request $r) => $r->method() === 'GET' && str_contains($r->url(), '/rides?'))->count();
+        $count = fn () => Http::recorded(fn (Request $r) => $r->method() === 'GET' && str_contains($r->url(), '/rides/details?'))->count();
 
         $this->travel(11)->seconds();
         $this->actingAs($buyer)->getJson("/api/delivery/orders/{$job->order_id}")->assertOk();
@@ -227,7 +227,7 @@ class BoltTrackingTest extends TestCase
     public function test_a_ride_bolt_calls_inactive_is_no_longer_polled_and_can_be_booked_again(): void
     {
         $job = $this->bookedJob();
-        $details = fn () => Http::recorded(fn (Request $r) => $r->method() === 'GET' && str_contains($r->url(), '/rides?'))->count();
+        $details = fn () => Http::recorded(fn (Request $r) => $r->method() === 'GET' && str_contains($r->url(), '/rides/details?'))->count();
         $this->boltFailNext('details', 409, 'RIDE_BOOKER_API_INACTIVE_RIDE_REQUESTED');
 
         $this->travel(11)->seconds();

@@ -42,7 +42,7 @@ class BoltWebhookTest extends TestCase
 
     private function detailsCalls(): int
     {
-        return Http::recorded(fn (Request $r) => $r->method() === 'GET' && preg_match('#/rides\?#', $r->url()) === 1)->count();
+        return Http::recorded(fn (Request $r) => $r->method() === 'GET' && str_contains($r->url(), '/rides/details?'))->count();
     }
 
     public function test_a_valid_webhook_reads_the_ride_back_from_bolt_and_moves_the_delivery(): void

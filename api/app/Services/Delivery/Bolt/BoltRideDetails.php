@@ -3,7 +3,7 @@
 namespace App\Services\Delivery\Bolt;
 
 /**
- * GET /rides (ride details): the state, and the driver and tracking link
+ * GET /rides/details: the state, and the driver and tracking link
  * once Bolt has assigned someone. Bolt's documented states:
  * SEARCHING, DRIVER_ON_ROUTE_TO_CLIENT, ARRIVED_AT_CLIENT,
  * DRIVING_WITH_CLIENT, COMPLETED, NO_DRIVER_FOUND, CANCELLED,

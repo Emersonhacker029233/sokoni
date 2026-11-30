@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Http;
  *
  * - `$this->boltEstimates` is what POST /rides/estimations answers (fresh
  *   fare_ids every call, like Bolt).
- * - Each POST /rides books ride 1001, 1002, ... in state SEARCHING.
+ * - Each POST /rides/create books ride 1001, 1002, ... in state SEARCHING.
  * - `$this->boltState('1001', 'COMPLETED')` moves a ride, as the sandbox
  *   control endpoint would.
  * - `$this->boltFailNext('create', 500, 'RIDE_BOOKER_API_...')` makes the
@@ -175,8 +175,8 @@ trait FakesBolt
                 str_ends_with($path, '/rides/control/state') => 'state',
                 str_ends_with($path, '/sandbox/control/create') => 'sandbox_create',
                 preg_match('#/rides/[a-z_-]*location$#', $path) === 1 => 'location',
-                str_ends_with($path, '/rides') && $request->method() === 'POST' => 'create',
-                str_ends_with($path, '/rides') => 'details',
+                str_ends_with($path, '/rides/create') => 'create',
+                str_ends_with($path, '/rides/details') => 'details',
                 default => 'unknown',
             };
 

@@ -81,7 +81,7 @@ class BoltClientTest extends TestCase
                 str_contains($r->url(), '/estimations') => ['estimations' => []],
                 str_contains($r->url(), '/receipt') => ['ride_id' => 1001, 'amount' => 1],
                 str_contains($r->url(), '/cancellation_fee') => ['cancellation_fee' => 0],
-                $r->method() === 'POST' && str_contains($r->url(), '/rides?') || str_ends_with((string) parse_url($r->url(), PHP_URL_PATH), '/rides') && $r->method() === 'POST' => ['ride_id' => 1001],
+                str_contains($r->url(), '/rides/create') => ['ride_id' => 1001],
                 default => ['ride_id' => 1001, 'state' => 'SEARCHING', 'lat' => -6.8, 'lng' => 39.2],
             });
         });
@@ -102,15 +102,15 @@ class BoltClientTest extends TestCase
         $live = 'https://node.bolt.eu/ride-booker-api/reseller';
         $this->assertSame([
             "{$sandbox}/v2/sandbox/rides/estimations?uuid=sandbox-uuid-1",
-            "{$sandbox}/v1/sandbox/rides?uuid=sandbox-uuid-1",
-            "{$sandbox}/v1/sandbox/rides?ride_id=1001&uuid=sandbox-uuid-1",
+            "{$sandbox}/v1/sandbox/rides/create?uuid=sandbox-uuid-1",
+            "{$sandbox}/v1/sandbox/rides/details?ride_id=1001&uuid=sandbox-uuid-1",
             "{$sandbox}/v1/sandbox/rides/location?ride_id=1001&uuid=sandbox-uuid-1",
             "{$sandbox}/v1/sandbox/rides/cancellation_fee?ride_id=1001&uuid=sandbox-uuid-1",
             "{$sandbox}/v1/sandbox/rides/cancel?uuid=sandbox-uuid-1",
             "{$sandbox}/v1/sandbox/rides/receipt?ride_id=1001&uuid=sandbox-uuid-1",
             "{$live}/v2/rides/estimations",
-            "{$live}/v1/rides",
-            "{$live}/v1/rides?ride_id=1001",
+            "{$live}/v1/rides/create",
+            "{$live}/v1/rides/details?ride_id=1001",
             "{$live}/v1/rides/location?ride_id=1001",
             "{$live}/v1/rides/cancellation_fee?ride_id=1001",
             "{$live}/v1/rides/cancel",
@@ -162,13 +162,13 @@ class BoltClientTest extends TestCase
     {
         Http::fake([
             self::TOKEN_URL => $this->tokenResponse(),
-            self::SANDBOX.'/rides?uuid=*' => Http::response(['ride_id' => 1001]),
+            self::SANDBOX.'/rides/create?uuid=*' => Http::response(['ride_id' => 1001]),
         ]);
 
         $rideId = $this->boltClient()->createRide('FARE-X', ['name' => 'Duka la Juma', 'phone' => '+255754000111'], $this->stops(), 'Order SK1');
 
         $this->assertSame('1001', $rideId);
-        Http::assertSent(fn (Request $r) => $r->method() === 'POST' && str_contains($r->url(), '/rides?')
+        Http::assertSent(fn (Request $r) => $r->method() === 'POST' && str_contains($r->url(), '/rides/create?')
             && $r['fare_id'] === 'FARE-X'
             && $r['user'] === ['name' => 'Duka la Juma', 'phone' => '+255754000111']
             && $r['stops'] === $this->stops()
@@ -178,18 +178,18 @@ class BoltClientTest extends TestCase
 
     public function test_an_empty_payment_method_setting_leaves_it_to_bolt(): void
     {
-        Http::fake([self::TOKEN_URL => $this->tokenResponse(), self::SANDBOX.'/rides?uuid=*' => Http::response(['ride_id' => 1001])]);
+        Http::fake([self::TOKEN_URL => $this->tokenResponse(), self::SANDBOX.'/rides/create?uuid=*' => Http::response(['ride_id' => 1001])]);
 
         $this->boltClient(['payment_method' => ''])->createRide('FARE-X', ['name' => 'Duka', 'phone' => '+255754000111'], $this->stops(), 'Order SK1');
 
-        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/rides?') && ! array_key_exists('payment_method', $r->data()));
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/rides/create?') && ! array_key_exists('payment_method', $r->data()));
     }
 
     public function test_ride_details_read_the_driver_and_tracking_link(): void
     {
         Http::fake([
             self::TOKEN_URL => $this->tokenResponse(),
-            self::SANDBOX.'/rides?*' => Http::response($this->detailsBody('1001', 'DRIVER_ON_ROUTE_TO_CLIENT')),
+            self::SANDBOX.'/rides/details?*' => Http::response($this->detailsBody('1001', 'DRIVER_ON_ROUTE_TO_CLIENT')),
         ]);
 
         $details = $this->boltClient()->rideDetails('1001');
@@ -253,7 +253,7 @@ class BoltClientTest extends TestCase
     {
         Http::fake([
             self::TOKEN_URL => $this->tokenResponse(),
-            self::SANDBOX.'/rides?uuid=*' => Http::response(
+            self::SANDBOX.'/rides/create?uuid=*' => Http::response(
                 ['validation_errors' => [['error' => 'Validation error', 'property' => 'user', 'children' => [['error' => 'Not string', 'property' => 'phone']]]]],
                 400,
                 ['x-bolt-error-code' => 'RIDE_BOOKER_API_INVALID_FARE_ID'],
@@ -334,7 +334,7 @@ class BoltClientTest extends TestCase
     {
         Http::fake([
             self::TOKEN_URL => $this->tokenResponse(),
-            self::SANDBOX.'/rides?*' => Http::failedConnection('timed out'),
+            self::SANDBOX.'/rides/details?*' => Http::failedConnection('timed out'),
         ]);
 
         try {

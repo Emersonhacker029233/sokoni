@@ -85,7 +85,7 @@ class BoltClient
     public function createRide(string $fareId, array $rider, array $stops, string $noteToDriver): string
     {
         $paymentMethod = (string) ($this->config['payment_method'] ?? 'business');
-        $body = $this->send('create', 'POST', 'rides', json: array_filter([
+        $body = $this->send('create', 'POST', 'rides/create', json: array_filter([
             'fare_id' => $fareId,
             'user' => ['name' => $rider['name'], 'phone' => $rider['phone']],
             'stops' => $this->stops($stops),
@@ -105,7 +105,7 @@ class BoltClient
     /** Bolt's fair-use rule: at most every 10 seconds per ride. */
     public function rideDetails(string $rideId): BoltRideDetails
     {
-        $body = $this->send('details', 'GET', 'rides', query: ['ride_id' => $rideId]);
+        $body = $this->send('details', 'GET', 'rides/details', query: ['ride_id' => $rideId]);
 
         return BoltRideDetails::fromArray(['ride_id' => $rideId, ...$body]);
     }
