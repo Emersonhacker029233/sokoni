@@ -143,10 +143,10 @@ trait FakesBolt
         $this->boltFailures[$operation][] = ['status' => $status, 'code' => $code, 'body' => $body, 'headers' => $headers, 'then' => $then];
     }
 
-    /** Where the ride's driver is, as Bolt's location endpoint would say. */
-    protected function boltDriverAt(string $rideId, float $lat, float $lng, ?int $timestamp = null): void
+    /** Where the ride's driver is, in the shape of Bolt's GetRideLocationResponse (no time in it). */
+    protected function boltDriverAt(string $rideId, float $lat, float $lng): void
     {
-        $this->boltLocations[$rideId] = ['lat' => $lat, 'lng' => $lng, 'bearing' => 90, 'timestamp' => $timestamp ?? now()->getTimestamp()];
+        $this->boltLocations[$rideId] = ['ride_id' => (int) $rideId, 'location' => ['lat' => $lat, 'lng' => $lng], 'bearing' => 90];
     }
 
     protected function fakeBolt(): void

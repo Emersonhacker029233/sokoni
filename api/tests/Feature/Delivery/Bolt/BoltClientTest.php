@@ -82,7 +82,7 @@ class BoltClientTest extends TestCase
                 str_contains($r->url(), '/receipt') => ['ride_id' => 1001, 'amount' => 1],
                 str_contains($r->url(), '/cancellation_fee') => ['cancellation_fee' => 0],
                 str_contains($r->url(), '/rides/create') => ['ride_id' => 1001],
-                default => ['ride_id' => 1001, 'state' => 'SEARCHING', 'lat' => -6.8, 'lng' => 39.2],
+                default => ['ride_id' => 1001, 'state' => 'SEARCHING', 'location' => ['lat' => -6.8, 'lng' => 39.2]],
             });
         });
 

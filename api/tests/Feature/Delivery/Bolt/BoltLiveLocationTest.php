@@ -48,7 +48,7 @@ class BoltLiveLocationTest extends TestCase
         $this->assertSame(0, $this->boltLocationCalls);
 
         $job = $this->boltMoves($job, 'DRIVER_ON_ROUTE_TO_CLIENT');
-        $this->boltDriverAt($job->provider_ref, -6.8150, 39.2700, now()->getTimestamp());
+        $this->boltDriverAt($job->provider_ref, -6.8150, 39.2700);
         $this->actingAs($buyer)->getJson($url)->assertOk()
             ->assertJsonPath('data.active', true)
             ->assertJsonPath('data.status', 'driver_assigned')
@@ -258,24 +258,19 @@ class BoltLiveLocationTest extends TestCase
             && str_contains($r->url(), 'uuid=sandbox-uuid-1'));
     }
 
-    public function test_the_location_body_is_read_in_every_likely_shape(): void
+    public function test_the_location_body_is_read_as_bolts_documented_shape_and_stamped_when_fetched(): void
     {
         $this->travelTo(now()->startOfMinute());
 
-        $flat = BoltDriverLocation::fromArray(['latitude' => '-6.81', 'longitude' => '39.27', 'updated_at' => now()->subSeconds(3)->toIso8601String()]);
-        $this->assertSame([-6.81, 39.27], [$flat->lat, $flat->lng]);
-        $this->assertTrue($flat->recordedAt->equalTo(now()->subSeconds(3)));
+        // GetRideLocationResponse: { ride_id, location: { lat, lng }, bearing } and no time.
+        $point = BoltDriverLocation::fromArray(['ride_id' => 1001, 'location' => ['lat' => -6.8, 'lng' => 39.2], 'bearing' => -90]);
+        $this->assertSame([-6.8, 39.2], [$point->lat, $point->lng]);
+        $this->assertSame(270.0, $point->toArray()['bearing']);
+        $this->assertSame(now()->toIso8601String(), $point->toArray()['recorded_at'], 'the moment Sokoni fetched it');
 
-        $nested = BoltDriverLocation::fromArray(['ride_id' => 1001, 'location' => ['lat' => -6.8, 'lng' => 39.2, 'heading' => -90], 'timestamp' => now()->getTimestampMs()]);
-        $this->assertSame([-6.8, 39.2], [$nested->lat, $nested->lng]);
-        $this->assertSame(270.0, $nested->toArray()['bearing']);
-        $this->assertSame(now()->getTimestamp(), $nested->recordedAt->getTimestamp(), 'milliseconds are read as milliseconds');
+        $this->assertNull(BoltDriverLocation::fromArray(['ride_id' => 1001, 'location' => ['lat' => -6.8, 'lng' => 39.2]])->bearing, 'bearing is optional');
 
-        $deep = BoltDriverLocation::fromArray(['data' => ['driver_location' => ['lat' => -6.7, 'lon' => 39.1]]]);
-        $this->assertSame([-6.7, 39.1], [$deep->lat, $deep->lng]);
-        $this->assertNull($deep->recordedAt);
-
-        foreach ([[], ['lat' => 0, 'lng' => 0], ['lat' => 120, 'lng' => 39], ['location' => ['lat' => 'x', 'lng' => 'y']]] as $bad) {
+        foreach ([[], ['lat' => -6.8, 'lng' => 39.2], ['location' => ['lat' => 0, 'lng' => 0]], ['location' => ['lat' => 120, 'lng' => 39]], ['location' => ['lat' => 'x', 'lng' => 'y']]] as $bad) {
             try {
                 BoltDriverLocation::fromArray($bad);
                 $this->fail('accepted '.json_encode($bad));
