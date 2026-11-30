@@ -460,7 +460,7 @@ class DeliveryJobService
         if ($target['status'] === $job->status || ! $job->canTransitionTo($target['status'])) {
             return $job;
         }
-        if ($target['status'] === 'failed' && $details->isFraud()) {
+        if ($target['status'] === 'failed' && BoltStates::flaggedAsFraud($job->provider_ref)) {
             // Bolt ended the ride as fraud: not something the buyer may simply book again.
             $target['failure_reason'] = 'fraud_detected';
         }
@@ -493,6 +493,27 @@ class DeliveryJobService
         }
 
         return $job;
+    }
+
+    /**
+     * Bolt's webhook says the ride was ended as FRAUD_DETECTED. The flag
+     * waits for the next read of the ride; a delivery that has already
+     * failed takes the reason at once, so the buyer can't simply book
+     * again and support is alerted.
+     */
+    public function rideFlaggedAsFraud(DeliveryJob $job): DeliveryJob
+    {
+        BoltStates::flagFraud((string) $job->provider_ref);
+        $job = $job->fresh(['order']);
+        if ($job->status !== 'failed' || $job->failure_reason === 'fraud_detected') {
+            return $job;
+        }
+
+        DeliveryJob::query()->whereKey($job->id)->update(['failure_reason' => 'fraud_detected']);
+        $this->stateMachine->record($job, null, 'provider', 'provider_fraud_detected', meta: ['previous_reason' => $job->failure_reason]);
+        Log::critical("[bolt] job #{$job->id} (order {$job->order->code}) failed: fraud_detected. Support must act.", ['ride_id' => $job->provider_ref]);
+
+        return $job->fresh();
     }
 
     /**

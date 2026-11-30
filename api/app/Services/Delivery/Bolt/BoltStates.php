@@ -2,6 +2,8 @@
 
 namespace App\Services\Delivery\Bolt;
 
+use Illuminate\Support\Facades\Cache;
+
 /**
  * Bolt ride states -> Sokoni delivery statuses.
  *
@@ -80,6 +82,29 @@ final class BoltStates
             'CLIENT_DID_NOT_SHOW', 'PAYMENT_BOOKING_FAILED', 'CANCELLED', 'CLIENT_CANCELLED', self::RIDE_INACTIVE => 'failed',
             default => null,
         };
+    }
+
+    /**
+     * Bolt says a ride was ended for suspicious activity only in the
+     * webhook (`reason: FRAUD_DETECTED`); GET /rides/details has no reason
+     * field. The flag is kept per ride for a week, so the next read of the
+     * ride (which the 10-second rule may delay) still knows it.
+     */
+    public const FRAUD_DETECTED = 'FRAUD_DETECTED';
+
+    public static function flagFraud(string $rideId): void
+    {
+        Cache::put(self::fraudKey($rideId), true, now()->addDays(7));
+    }
+
+    public static function flaggedAsFraud(?string $rideId): bool
+    {
+        return $rideId !== null && $rideId !== '' && Cache::get(self::fraudKey($rideId)) === true;
+    }
+
+    private static function fraudKey(string $rideId): string
+    {
+        return 'bolt:ride-fraud:'.$rideId;
     }
 
     /** Reasons the buyer can fix by booking again (the parcel is still at the shop). */

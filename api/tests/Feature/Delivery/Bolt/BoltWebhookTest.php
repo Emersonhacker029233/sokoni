@@ -198,8 +198,8 @@ class BoltWebhookTest extends TestCase
         Log::spy();
         $job = $this->bookedJob();
         $this->live();
+        // Ride details have no reason field: only the webhook says FRAUD_DETECTED.
         $this->boltState('1001', 'CANCELLED');
-        $this->boltReasons['1001'] = 'FRAUD_DETECTED';
 
         $this->hook(['ride_id' => 1001, 'type' => 'ON_DEMAND', 'state' => 'CANCELLED', 'reason' => 'FRAUD_DETECTED'])->assertOk();
 
@@ -210,6 +210,37 @@ class BoltWebhookTest extends TestCase
             ->assertJsonPath('data.actions.can_retry', false);
         Log::shouldHaveReceived('critical')->withArgs(fn ($message) => str_contains($message, 'FRAUD_DETECTED'));
         Log::shouldHaveReceived('critical')->withArgs(fn ($message) => str_contains($message, 'failed: fraud_detected'));
+    }
+
+    public function test_a_fraud_reason_arriving_after_the_ride_already_failed_still_stops_a_new_booking(): void
+    {
+        $job = $this->boltMoves($this->bookedJob(), 'CANCELLED');
+        $this->assertSame(['failed', 'provider_cancelled'], [$job->status, $job->failure_reason]);
+        $this->live();
+
+        $this->hook(['event_id' => 'e-1', 'ride_id' => 1001, 'type' => 'ON_DEMAND', 'state' => 'CANCELLED', 'reason' => 'FRAUD_DETECTED'])->assertOk();
+
+        $job->refresh();
+        $this->assertSame(['failed', 'fraud_detected'], [$job->status, $job->failure_reason]);
+        $this->assertSame('provider_cancelled', $job->events()->where('type', 'provider_fraud_detected')->first()->meta['previous_reason']);
+        $this->actingAs($job->order->buyer)->getJson("/api/delivery/orders/{$job->order_id}")
+            ->assertJsonPath('data.actions.can_retry', false);
+    }
+
+    public function test_a_fraud_reason_waits_for_the_next_read_when_the_ride_was_read_moments_ago(): void
+    {
+        $job = $this->bookedJob();
+        $this->live();
+        $this->boltState('1001', 'CANCELLED');
+        $job->forceFill(['last_polled_at' => now()])->save();
+
+        // Within Bolt's 10 seconds: the webhook does not read the ride.
+        $this->hook(['event_id' => 'e-2', 'ride_id' => 1001, 'type' => 'ON_DEMAND', 'state' => 'CANCELLED', 'reason' => 'FRAUD_DETECTED'])->assertOk();
+        $this->assertSame('pending_driver', $job->fresh()->status);
+
+        $this->travel(11)->seconds();
+        $this->artisan('delivery:track')->assertSuccessful();
+        $this->assertSame(['failed', 'fraud_detected'], [$job->fresh()->status, $job->fresh()->failure_reason]);
     }
 
     public function test_unknown_rides_other_ride_types_and_bodies_without_a_ride_are_acknowledged_and_ignored(): void

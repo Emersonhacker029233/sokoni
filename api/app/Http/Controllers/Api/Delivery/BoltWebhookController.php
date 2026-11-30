@@ -7,6 +7,7 @@ use App\Http\Middleware\EnsureDeliveryEnabled;
 use App\Models\DeliveryJob;
 use App\Models\ReturnRequest;
 use App\Services\Delivery\Bolt\BoltClient;
+use App\Services\Delivery\Bolt\BoltStates;
 use App\Services\Delivery\Bolt\BoltWebhookEvent;
 use App\Services\Delivery\DeliveryJobService;
 use App\Services\Delivery\DeliveryStateMachine;
@@ -87,14 +88,20 @@ class BoltWebhookController extends Controller
             return response()->json(['received' => true, 'handled' => false, 'duplicate' => true]);
         }
 
-        if ($event->reason === 'FRAUD_DETECTED') {
+        // Ride details carry no reason: the webhook is the only place Bolt says FRAUD_DETECTED.
+        $fraud = $event->reason === BoltStates::FRAUD_DETECTED;
+        if ($fraud) {
             Log::critical("[bolt] Bolt flagged ride {$event->rideId} as FRAUD_DETECTED. Support must review it.", $event->toArray());
+            BoltStates::flagFraud($event->rideId);
         }
 
         $job = DeliveryJob::query()->where('provider', DeliveryJob::PROVIDER_BOLT)->where('provider_ref', $event->rideId)->first();
         if ($job !== null) {
             $stateMachine->record($job, null, 'provider', 'provider_webhook', meta: $event->toArray());
-            $jobs->sync($job);
+            $job = $jobs->sync($job);
+            if ($fraud) {
+                $jobs->rideFlaggedAsFraud($job);
+            }
 
             return response()->json(['received' => true, 'handled' => true]);
         }

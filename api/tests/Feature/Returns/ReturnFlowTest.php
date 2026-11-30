@@ -290,6 +290,22 @@ class ReturnFlowTest extends TestCase
         $this->assertSame('delivered', $this->deliveryJobOf($return)->status, 'the original delivery is untouched');
     }
 
+    public function test_a_ride_back_bolt_ends_as_fraud_is_marked_so(): void
+    {
+        $return = $this->requestedReturn();
+        $this->asSeller($return)->postJson("/api/returns/{$return->id}/accept")->assertOk();
+        $this->asBuyer($return)->postJson("/api/returns/{$return->id}/book")->assertOk();
+        $rideId = $return->fresh()->provider_ref;
+        $this->boltState($rideId, 'CANCELLED');
+
+        $this->withServerVariables(['REMOTE_ADDR' => '18.197.164.122'])
+            ->withHeaders(['Authorization' => 'Bearer hook-secret', 'X-Bolt-Environment' => 'Sandbox'])
+            ->postJson('/api/webhooks/bolt', ['ride_id' => (int) $rideId, 'type' => 'ON_DEMAND', 'state' => 'CANCELLED', 'reason' => 'FRAUD_DETECTED', 'event_sandbox_id' => 'sandbox-uuid-1'])
+            ->assertOk();
+
+        $this->assertSame(['failed', 'fraud_detected'], [$return->fresh()->ride_status, $return->fresh()->ride_failure_reason]);
+    }
+
     public function test_each_side_only_does_its_own_part(): void
     {
         $return = $this->requestedReturn();
