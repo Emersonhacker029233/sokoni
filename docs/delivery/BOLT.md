@@ -21,7 +21,7 @@ Bolt                                            DRIVER_ON_ROUTE_TO_CLIENT       
 
 - **Goods money** goes from the buyer to the shop directly, as before. Only the delivery fee goes through Sokoni.
 - **Payment and readiness can come in either order.** The ride is booked when the second one happens.
-- **Bolt's "client" is the shop.** Sokoni books the ride with the shop as the rider (shop name + phone) and the customer as the destination. The note to the driver says: `Sokoni order SK…. Collect parcel from shop, hand to customer: <name> <phone>. Chukua mzigo dukani, mkabidhi mteja.` The phone is the one the buyer gave at checkout (or their account phone).
+- **Bolt's "client" is the shop.** Sokoni books the ride with the shop as the rider (shop name + phone) and the customer as the destination. Bolt books only for a **mobile number in E.164**, so the shop needs one before it can accept a Bolt delivery order: the owner's phone, else the shop's WhatsApp number (`+2556…`/`+2557…`; `0754 123 456` is tidied to `+255754123456`). Without one, Accept answers 422 `shop_phone_invalid` with a message in the owner's language saying where to add it (Settings → Phone number, or Edit profile → WhatsApp number), the same message lands in their inbox (once an hour at most), and the buyer is never asked to pay. The note to the driver says: `Sokoni order SK…. Collect parcel from shop, hand to customer: <name> <phone>. Chukua mzigo dukani, mkabidhi mteja.` The phone is the one the buyer gave at checkout (or their account phone).
 - **What the buyer sees:** the Bolt driver's name, car, plate and photo, a call button while the driver is on the job, **Track on Bolt** (Bolt's tracking page) while the ride runs, and, from driver assigned until Bolt completes the ride, **Track live on the map**: Sokoni's own map with the shop, the drop-off and the driver moving, the ETA, the timeline, the call button and Track on Bolt (§ 4, "Live tracking").
 - **What the shop sees:** whether the fee is paid ("pack it and tap Mark as Ready"), then the Bolt driver and the tracking link until pickup. Never the fee, the drop-off or the buyer's phone.
 
@@ -44,12 +44,20 @@ Bolt                                            DRIVER_ON_ROUTE_TO_CLIENT       
 | `PAYMENT_BOOKING_FAILED` (Sokoni's Bolt account) | We could not book a driver | Book again, switch to pickup, cancel. **Support is alerted (critical log).** |
 | `CANCELLED` / `CLIENT_CANCELLED` before pickup | Bolt cancelled the trip | Book again, switch to pickup, cancel |
 | `CANCELLED` with the parcel in the car | Sokoni support will contact you | Nothing in the app. **Critical log; an admin handles it.** |
+| `CANCELLED` with reason `FRAUD_DETECTED` | Bolt stopped this trip for a safety review | Nothing in the app (`fraud_detected`). **Critical log; an admin reviews it.** |
+| `INVALID_PHONE_NUMBER` at booking (shop's number refused) | We could not book a driver | Book again once the shop fixed its number (the shop owner is told), switch to pickup, cancel |
+| Bolt says the ride is no longer active (`INACTIVE_RIDE_REQUESTED`, `MISSING_ORDER`) | Bolt cancelled the trip (before pickup) / Sokoni support will contact you (parcel in the car) | Before pickup: book again, switch to pickup, cancel. In the car: **critical log; an admin handles it.** Tracking stops either way. |
 | Bolt 429 / 5xx / unreachable | (nothing yet) | Retried 1, 2, 4, 8… minutes apart by `delivery:tick`, up to `BOLT_MAX_BOOKING_ATTEMPTS` (5), then "could not book" |
-| Bolt refuses the request (400, landline, validation) | We could not book a driver | Book again, switch to pickup, cancel |
+| `INVALID_PAYMENT_METHOD`, 401/403 (Sokoni's Bolt account) | (nothing yet) | Kept for a retry; **critical log**: an admin fixes the Bolt Business account or the credentials |
+| Bolt refuses the request (400, validation) | We could not book a driver | Book again, switch to pickup, cancel |
 
-A paid fee is refunded in full on switch-to-pickup or cancel in all of these. "Book again" reuses the paid fee and books with a new `fare_id`.
+A paid fee is refunded in full on switch-to-pickup or cancel in all of these. "Book again" reuses the paid fee and books with a new `fare_id`. Every Bolt error on a delivery's admin timeline starts with what it means and what to do (e.g. "Check the shop's location pin" for `NO_MATCHING_CITY`), followed by Bolt's code, message and `x-bolt-tracking`.
 
-**Cancelling:** before the parcel leaves the shop the Bolt ride is cancelled first, after a fresh read of its state, so a parcel that left the shop a few seconds ago is never cancelled from a stale status. Once the parcel is in the car only an admin can cancel. If Bolt refuses a cancel, the delivery is still cancelled in Sokoni and the failure goes on the timeline (`provider_cancel_failed`) for an admin to check the bill.
+**Cancelling:** before the parcel leaves the shop the Bolt ride is cancelled first, after a fresh read of its state, so a parcel that left the shop a few seconds ago is never cancelled from a stale status. Once the parcel is in the car (Bolt `DRIVING_WITH_CLIENT`) only an admin can cancel, and Sokoni no longer cancels the Bolt ride.
+
+- **Bolt's cancellation fee is admin-only.** Just before every cancel Sokoni asks `GET /rides/cancellation_fee?ride_id=…` and keeps the answer on the delivery's admin timeline and in its Money section ("Bolt's cancellation fee (admin only)"). The buyer never sees it: their timeline shows status changes only, and a buyer cancelling after a driver was assigned pays at most Sokoni's own fixed `SOKONI_DELIVERY_BUYER_CANCEL_FEE`. If Bolt doesn't answer, the cancel goes ahead and the timeline says so. (Return rides: logged.)
+- **Bolt refuses because of the ride's state** (`ORDER_INVALID_STATE_FOR_CANCELLATION`): the ride is read again, as Bolt says. A parcel that has just been collected stays on its way (the buyer gets 409 `cannot_cancel_in_transit`); a ride that has just finished stays delivered.
+- **Bolt refuses for another reason** or can't be reached: the delivery is still cancelled in Sokoni and the failure goes on the timeline (`provider_cancel_failed`) for an admin to check the bill.
 
 ## 2. Flags (dark launch)
 
@@ -91,20 +99,52 @@ BOLT_WEBHOOK_TOKEN=
 | `BOLT_CLIENT_ID`, `BOLT_CLIENT_SECRET` | ridebooker.bolt.eu → Ride Booker API → **Renew**. Write the secret down: Bolt shows it once. |
 | `BOLT_ENV` | `sandbox` or `live`. |
 | `BOLT_SANDBOX_UUID` | `php artisan bolt:sandbox create` (sandbox only; see § 5). |
-| `BOLT_WEBHOOK_TOKEN` | A long random string you make up (e.g. 48 characters) and send to Bolt when asking them to enable webhooks. Empty = the webhook route doesn't exist. |
+| `BOLT_WEBHOOK_TOKEN` | A long random string you make up (e.g. 48 characters), **a different one on each server**: staging's (sandbox) token is never production's (live). You give it to Bolt with that server's webhook URL (§ 4, "Webhooks"). Empty = the webhook route doesn't exist. |
 
-Optional overrides (defaults in `api/config/delivery.php`): `BOLT_LIVE_BASE_URL`, `BOLT_SANDBOX_BASE_URL`, `BOLT_CANCEL_PATH`, `BOLT_LOCATION_PATH` (default `rides/location`), `BOLT_LOCATION_CACHE_SECONDS` (5), `BOLT_WEBHOOK_IPS` (default Bolt's three: `18.197.164.122,18.184.149.227,3.120.3.19`), `BOLT_MAX_BOOKING_ATTEMPTS`, `BOLT_TIMEOUT_SECONDS`, plus Sokoni's own `SOKONI_DELIVERY_MAX_DISTANCE_KM` (10), `SOKONI_DELIVERY_BUYER_CANCEL_FEE` (1000), `SOKONI_DELIVERY_UNPAID_TIMEOUT_MINUTES` (20).
+Optional overrides (defaults in `api/config/delivery.php`): `BOLT_LIVE_BASE_URL`, `BOLT_SANDBOX_BASE_URL`, `BOLT_ESTIMATE_VERSION` (`v2`; `v1` goes back to the older estimation endpoint), `BOLT_PAYMENT_METHOD` (`business`; empty = not sent), `BOLT_CANCEL_PATH`, `BOLT_CANCELLATION_FEE_PATH` (default `rides/cancellation_fee`), `BOLT_LOCATION_PATH` (default `rides/location`), `BOLT_LOCATION_CACHE_SECONDS` (5), `BOLT_WEBHOOK_IPS` (default Bolt's three: `18.197.164.122,18.184.149.227,3.120.3.19`), `BOLT_MAX_BOOKING_ATTEMPTS`, `BOLT_TIMEOUT_SECONDS`, plus Sokoni's own `SOKONI_DELIVERY_MAX_DISTANCE_KM` (10), `SOKONI_DELIVERY_BUYER_CANCEL_FEE` (1000), `SOKONI_DELIVERY_UNPAID_TIMEOUT_MINUTES` (20).
 
 **Payment:** the delivery fee, and a buyer-paid return ride, are collected with Pay now through **Dalipay** mobile money when `PAYMENT_PROVIDER=dalipay` (§ 8). With `none` (production today) there is no Pay now, and the sandbox `fake` gateway is refused in production whatever `.env` says. Either way an admin can record a fee paid outside the app (M-Pesa to the company number) in **Bolt deliveries → Record fee paid** (returns: **Record ride fee paid**), which books the ride exactly like an in-app payment.
 
 ## 4. Under the hood
 
-- **Auth:** OAuth2 client credentials at `https://oidc.bolt.eu/token`, scope `ridebooker:api`. The token (10 minutes) is cached and replaced 2 minutes before it expires, and once more on a 401.
-- **Estimate → book:** `POST /rides/estimations` with the two stops (shop, customer). The cheapest category whose `eta` is not null wins. Booking always estimates **again** and creates the ride with that new `fare_id` at once (`fare_id`s expire in 5 minutes and are single use). The checkout price is cached for 2 minutes without its `fare_id`. If Bolt refuses a `fare_id` (`INVALID_FARE_ID`, `FARE_ID_DECRYPTION_ERROR`) it estimates once more.
-- **Tracking:** `delivery:track` runs every 10 seconds (Bolt's fair-use limit for ride details) and reads every running ride. The buyer's and the shop's own screen polls refresh a ride too, at most once per 10 seconds per ride. `delivery:tick` (every minute) settles payments, cancels unpaid deliveries, retries quotes and bookings, and fetches receipts. Both are registered only once Bolt is switched on or has credentials, because a sub-minute task keeps `schedule:run` alive for the whole minute. On cPanel, check the account's CPU/entry-process limits when you switch Bolt on.
+- **Auth:** OAuth2 client credentials at `https://oidc.bolt.eu/token`, form-encoded, scope `ridebooker:api`. The token is cached for 80% of Bolt's `expires_in` (8 of 10 minutes today) and fetched again, once, on a 401.
+- **Estimate → book:** estimation with the two stops (shop, customer). The cheapest category whose `eta` is not null wins. Booking always estimates **again** and creates the ride with that new `fare_id` at once (`fare_id`s expire in 5 minutes and are single use), with exactly the estimated stops, the shop as the rider (mobile E.164), `note_to_driver` and `payment_method: "business"`. The checkout price is cached for 2 minutes without its `fare_id`. If Bolt refuses a `fare_id` (`INVALID_FARE_ID`, `FARE_ID_DECRYPTION_ERROR`) it estimates once more, never twice. An estimation answer without an `estimations` list is an error on the admin timeline, not "no driver".
+- **Paths** (base `https://node.bolt.eu/ride-booker-api`, sandbox `https://node.bolt.eu/ride-booker-api-sandbox`; every sandbox call has `/sandbox/` after the version and `?uuid=BOLT_SANDBOX_UUID`; a test pins all of them):
+
+  | Call | Live | Sandbox | Source |
+  |---|---|---|---|
+  | Estimate | `POST /reseller/v2/rides/estimations` | `POST /reseller/v2/sandbox/rides/estimations?uuid=` | Bolt's current docs (v2); the Sept 2025 guide showed v1. `BOLT_ESTIMATE_VERSION` |
+  | Create | `POST /reseller/v1/rides` | `POST /reseller/v1/sandbox/rides?uuid=` | Guide |
+  | Details | `GET /reseller/v1/rides?ride_id=` | `GET /reseller/v1/sandbox/rides?uuid=&ride_id=` | Guide |
+  | Driver location | `GET /reseller/v1/rides/location?ride_id=` | same under `/sandbox/` | Path per Bolt's current docs; response fields read defensively (§ 6) |
+  | Cancellation fee | `GET /reseller/v1/rides/cancellation_fee?ride_id=` | same under `/sandbox/` | Bolt's current docs; response fields read defensively, Bolt's whole answer kept |
+  | Cancel | `POST /reseller/v1/rides/cancel` `{ ride_id }` | same under `/sandbox/` | Body to check against the OpenAPI file (§ 6) |
+  | Receipt | `GET /reseller/v1/rides/receipt?ride_id=` | same under `/sandbox/` | Guide |
+  | Sandbox create / destroy | | `POST /reseller/v1/sandbox/control/create`, `…/control/destroy { uuid }` | Guide |
+  | Sandbox ride state | | `POST /reseller/v1/sandbox/rides/control/state?uuid= { ride_id, ride_state }` | Guide |
+
+- **Tracking:** `delivery:track` runs every 10 seconds (Bolt's fair-use limit for ride details) and reads every running ride. A ride Bolt calls inactive or unknown (`INACTIVE_RIDE_REQUESTED`, `MISSING_ORDER`) is no longer polled: Bolt says "stop polling", so the delivery fails as `ride_inactive` (book again) or `ride_inactive_in_transit` (support). The buyer's and the shop's own screen polls refresh a ride too, at most once per 10 seconds per ride. `delivery:tick` (every minute) settles payments, cancels unpaid deliveries, retries quotes and bookings, and fetches receipts. Both are registered only once Bolt is switched on or has credentials, because a sub-minute task keeps `schedule:run` alive for the whole minute. On cPanel, check the account's CPU/entry-process limits when you switch Bolt on.
 - **Live tracking:** the buyer's map polls `GET /api/delivery/orders/{order}/location` every 5 seconds while it is open and the app is in the foreground, and stops when the ride ends. The server asks Bolt's ride-location endpoint (`GET {base}/reseller/v1/{BOLT_LOCATION_PATH}?ride_id=…`; Bolt allows it every second) at most once per ride per 5 seconds, whoever polls: the answer is cached per ride. No fix (`UNABLE_TO_LOCATE_DRIVER`) or any other error shows the last known position as stale; a 429 leaves Bolt alone for its `Retry-After`; one attempt per poll, never a backoff sleep in a web request. The same poll refreshes the ride's state within the order screen's 10-second window, so it adds no ride-details calls. The map is OpenStreetMap through flutter_map, as at checkout: no map key. Admins see the same position (with a link that opens it on OpenStreetMap) on a running delivery's or return ride's page.
-- **Webhook:** `POST /api/webhooks/bolt`, `Authorization: Bearer <BOLT_WEBHOOK_TOKEN>`, from Bolt's IPs only, body `{ ride_id, type, state }`. The body only says "this ride changed": the details are read back from Bolt, and the state from the body is used only if that read fails. Unknown rides answer 200 so Bolt doesn't retry. Bolt sends webhooks for **live** accounts only, after you ask them; polling keeps running as the safety net.
-- **Errors:** every failed Bolt call is logged with `x-bolt-error-code`, `x-bolt-error-message` and `x-bolt-tracking` (what Bolt support asks for), and booking errors also go on the delivery's timeline (Admin → Bolt deliveries → the delivery). Retries: 3 tries per call with backoff (honouring `Retry-After`), then the minute cron's 1, 2, 4… minute backoff.
+- **Webhooks:** see below. Polling keeps running as the safety net either way.
+- **Errors:** every failed Bolt call is logged with `x-bolt-error-code`, `x-bolt-error-message` and `x-bolt-tracking` (what Bolt support asks for), and booking, cancel and tracking errors also go on the delivery's timeline (Admin → Bolt deliveries → the delivery) with a plain explanation first. Retries: 3 tries per call with backoff (honouring `Retry-After`), then the minute cron's 1, 2, 4… minute backoff.
+
+### Webhooks
+
+One route, `POST /api/webhooks/bolt`, on each server, with **that server's own URL and token**:
+
+| | Production (live) | Staging (sandbox) |
+|---|---|---|
+| URL to give Bolt | `https://api.sokoni.co.tz/api/webhooks/bolt` | `https://<staging API host>/api/webhooks/bolt` |
+| Token | production's `BOLT_WEBHOOK_TOKEN` | staging's own `BOLT_WEBHOOK_TOKEN` (never production's) |
+| `.env` | `BOLT_ENV=live` | `BOLT_ENV=sandbox`, `BOLT_SANDBOX_UUID` |
+| Accepts | live events only, from Bolt's three IPs (`BOLT_WEBHOOK_IPS`) | events whose `event_sandbox_id` is this server's `BOLT_SANDBOX_UUID`, from any IP (Bolt lists no sandbox IPs) |
+| Ignores (200) | every sandbox event: header `X-Bolt-Environment: Sandbox` or an `event_sandbox_id` | live events and other sandboxes' events |
+
+- **Auth:** `Authorization: Bearer <BOLT_WEBHOOK_TOKEN>`, compared in constant time; a wrong token is 401, an empty `BOLT_WEBHOOK_TOKEN` makes the route 404.
+- **A webhook is a notice, never the truth.** Sokoni reads the ride back from Bolt and applies that, at most once per ride per 10 seconds whatever Bolt sends; anything skipped is read by the 10-second tracker. So late, out-of-order and repeated events can't move a delivery backwards (e.g. `SEARCHING` after the parcel is in the car), and a driver dropping the ride (`DRIVER_ON_ROUTE_TO_CLIENT` → `SEARCHING`) shows as "finding another driver". Events already seen (same `event_id` and `event_type`, kept 3 days) are answered without being read again.
+- **Lenient:** `ride_id`, `type`, `state`, `reason`, `event_id`, `event_type` and `event_sandbox_id` are read at the top level or inside `data`/`payload`/`ride`; everything else is ignored. Bodies without a usable `ride_id`, ride types other than `ON_DEMAND`, unknown states and unknown rides all answer **200** so Bolt doesn't retry in a loop. Each handled event goes on the delivery's admin timeline (`provider_webhook`, with its event id, type, state and reason).
+- **`FRAUD_DETECTED`** (as a webhook reason, or the reason of a `CANCELLED` ride) raises a critical log; the delivery fails as `fraud_detected` and can't simply be booked again.
+- **Sandbox:** after `bolt:sandbox create`, give Bolt the staging URL and token for that sandbox. With `BOLT_WEBHOOK_TOKEN` set, the command prints the URL (never the token). Switching sandbox webhooks on from the command itself waits for the field names in Bolt's OpenAPI file (§ 6).
 - **Code:** `app/Services/Delivery/Bolt/` (client, booker, state map), `DeliveryJobService` (the lifecycle), `DeliveryAccess` (who sees what), `routes/api_delivery.php`, `BoltWebhookController`.
 
 ### API (app)
@@ -140,19 +180,26 @@ On staging (or locally):
    Try `NO_DRIVER_FOUND`, `CLIENT_DID_NOT_SHOW`, `PAYMENT_BOOKING_FAILED` and `CANCELLED` on other orders to see the problem screens.
 6. `php artisan bolt:sandbox destroy` when done. The command refuses to run with `BOLT_ENV=live`.
 
+Bolt deletes sandboxes after a while, with every ride in them. When the uuid has expired, `bolt:sandbox` says so ("Bolt no longer knows the sandbox …") and the app logs the same hint: run `bolt:sandbox create` again, put the new uuid in `.env`, `php artisan config:clear`, and book a new test delivery.
+
 The full flow also runs in the test suite without network (`api/tests/Feature/Delivery/Bolt/`, faked with `Http::fake`).
 
 ## 6. Confirm before going live
 
-Bolt's PDF documents the sandbox paths but leaves the live base URL and the on-demand cancel path to its Swagger file, which wasn't available here. Before `BOLT_ENV=live`:
+Bolt's September 2025 guide documents the sandbox paths and the error codes; the production and sandbox OpenAPI files Bolt has since sent were not in the repository when the code was last reviewed (`docs/delivery/bolt-api/` missing). Check these against them, and in a sandbox run, before `BOLT_ENV=live`:
 
-- [ ] **Live base URL.** Default `https://node.bolt.eu/ride-booker-api` (the sandbox one without `-sandbox`). Override with `BOLT_LIVE_BASE_URL` if the Swagger says otherwise.
-- [ ] **Cancel path.** Default `POST {base}/reseller/v1/rides/cancel` with `{ ride_id }`. Override with `BOLT_CANCEL_PATH`.
+- [ ] **Live base URL.** Default `https://node.bolt.eu/ride-booker-api` (the sandbox one without `-sandbox`). Override with `BOLT_LIVE_BASE_URL` if the OpenAPI file says otherwise.
+- [ ] **Estimation v2 answer.** Sokoni reads `estimations[]` with `fare_id`, `vehicle_category`, `eta` and `price.minimum_amount`/`maximum_amount`/`currency_code`, as in v1. If v2 changed that, the admin timeline shows "no estimations list in the v2 answer"; `BOLT_ESTIMATE_VERSION=v1` is the fallback.
+- [ ] **Payment method on create.** Sent as `"payment_method": "business"` (the form ride details use). If the OpenAPI file wants another shape, change it or set `BOLT_PAYMENT_METHOD=` (not sent).
+- [ ] **Cancel body.** Default `POST {base}/reseller/v1/rides/cancel` with `{ ride_id }`. Override the path with `BOLT_CANCEL_PATH`.
+- [ ] **Cancellation fee answer.** The amount is read from `cancellation_fee`, `fee`, `amount` or `price` (a number or `{ amount, currency_code }`); Bolt's whole answer is kept on the timeline regardless.
+- [ ] **Webhook body and `FRAUD_DETECTED`.** Which fields carry `event_id`, `event_type`, the ride, the reason, and how a sandbox is switched to send webhooks (so `bolt:sandbox create` can do it).
+- [ ] **Expired sandbox error.** Which code Bolt answers for an unknown `uuid` (recognised today by a code naming the sandbox/uuid, or a 404/410 without `MISSING_ORDER`).
 - [ ] **Ride-location path and body.** Default `GET {base}/reseller/v1/rides/location?ride_id=…`. Override with `BOLT_LOCATION_PATH`. The body is read as `lat`/`lng` or `latitude`/`longitude`, at the top level or under `location`, `driver_location`, `position` or `data`, with an optional time and bearing; a body without coordinates is treated as "unavailable", never as a pin. Check the Swagger's field names; if Bolt nests them somewhere else, `BoltDriverLocation::CONTAINERS` is the one list to extend. In the sandbox, try it with `bolt:sandbox state … DRIVER_ON_ROUTE_TO_CLIENT` and the map; if the sandbox has no such endpoint the map shows "Locating the driver…" and everything else still works.
 - [ ] **Parcels on Ride Booker.** Ride Booker is a passenger product; Bolt's docs ask partners not to use multi-stop rides for independent riders. Confirm in writing with your Bolt representative that sending a parcel with no passenger (shop as rider, customer as destination) is allowed in Tanzania, and whether Bolt Send / a delivery category exists there.
 - [ ] **Currency.** Live estimates must be in TZS; a live estimate in any other currency is refused (logged) rather than charged.
 - [ ] **Bolt Business payment method** set up and in good standing (`PAYMENT_BOOKING_FAILED` otherwise).
-- [ ] **Webhooks:** send Bolt `https://api.sokoni.co.tz/api/webhooks/bolt` and your `BOLT_WEBHOOK_TOKEN`.
+- [ ] **Webhooks:** send Bolt `https://api.sokoni.co.tz/api/webhooks/bolt` and production's own `BOLT_WEBHOOK_TOKEN` (§ 4, "Webhooks"), separate from staging's sandbox URL and token.
 - [ ] **Dalipay live** (§ 8, "Going live"), or agree that admins record fees paid outside the app for the test period.
 
 ## 7. Rollout

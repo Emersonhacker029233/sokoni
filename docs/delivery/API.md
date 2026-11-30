@@ -180,9 +180,11 @@ Refunds are recorded (`refund: { amount, status: "pending" }`) and paid by an ad
 
 No new shop endpoints for delivery: the shop uses the existing order buttons. **Accept** prices the delivery, **Mark as Ready** books Bolt once the fee is paid. While a dispatch delivery is open, the order can't be completed by hand unless the delivery failed (Bolt's COMPLETED completes it), and can't be cancelled once the parcel has left the shop.
 
+Accepting a Bolt delivery order needs a shop mobile number Bolt can book with (the owner's phone or the shop's WhatsApp, Tanzanian mobile E.164). Without one: `422 { "code": "shop_phone_invalid", "message": "…" }`, the message in the owner's language saying where to add it; the order stays `pending`. Pickup orders, and every order while Bolt is off, are unchanged.
+
 ## Bolt webhook: `POST /webhooks/bolt`
 
-For Bolt only. `Authorization: Bearer <BOLT_WEBHOOK_TOKEN>`, from `BOLT_WEBHOOK_IPS`, body `{ "ride_id": 123, "type": "ON_DEMAND", "state": "COMPLETED" }`. Sokoni reads the ride back from Bolt and applies that. `200` for unknown rides; `401` for a wrong token, `403` for an unknown IP; `404` while Bolt is off or no token is set. Throttled at 120/min.
+For Bolt only ([BOLT.md](BOLT.md) § 4, "Webhooks"). `Authorization: Bearer <BOLT_WEBHOOK_TOKEN>`; on a live server also from `BOLT_WEBHOOK_IPS`. Body `{ "ride_id": 123, "type": "ON_DEMAND", "state": "COMPLETED" }`, optionally with `event_id`, `event_type`, `reason` and, for sandbox events, `event_sandbox_id` (plus header `X-Bolt-Environment: Sandbox`); fields may also sit inside `data`. Sokoni reads the ride back from Bolt (at most every 10 s per ride) and applies that, never the body's state. `200` for everything it accepts or ignores (`{ received, handled, ignored?, duplicate? }`): unknown rides, other ride types, no `ride_id`, repeats, sandbox events on a live server, other sandboxes; `401` for a wrong token, `403` for an unknown IP (live); `404` while Bolt is off or no token is set. Throttled at 120/min.
 
 ## Pushes (FCM `data`, all strings, plus an inbox entry)
 
