@@ -224,6 +224,47 @@ class BoltTrackingTest extends TestCase
             ->assertJsonPath('data.status', 'arrived_at_shop');
     }
 
+    public function test_a_ride_bolt_calls_inactive_is_no_longer_polled_and_can_be_booked_again(): void
+    {
+        $job = $this->bookedJob();
+        $details = fn () => Http::recorded(fn (Request $r) => $r->method() === 'GET' && str_contains($r->url(), '/rides?'))->count();
+        $this->boltFailNext('details', 409, 'RIDE_BOOKER_API_INACTIVE_RIDE_REQUESTED');
+
+        $this->travel(11)->seconds();
+        $this->artisan('delivery:track')->assertSuccessful();
+
+        $job->refresh();
+        $this->assertSame('failed', $job->status);
+        $this->assertSame('ride_inactive', $job->failure_reason);
+        $this->assertSame('INACTIVE_RIDE_REQUESTED', $job->provider_state);
+        $this->actingAs($job->order->buyer)->getJson("/api/delivery/orders/{$job->order_id}")
+            ->assertJsonPath('data.is_active', false)
+            ->assertJsonPath('data.actions.can_retry', true);
+
+        // Bolt said stop polling: the tracker leaves the ride alone from now on.
+        $calls = $details();
+        $this->travel(1)->minutes();
+        $this->artisan('delivery:track')->assertSuccessful();
+        $this->assertSame($calls, $details());
+    }
+
+    public function test_a_ride_bolt_no_longer_knows_with_the_parcel_in_the_car_is_for_support(): void
+    {
+        Log::spy();
+        $job = $this->boltMoves($this->bookedJob(), 'DRIVING_WITH_CLIENT');
+        unset($this->boltRides['1001']); // details now answer RIDE_BOOKER_API_MISSING_ORDER
+
+        $this->travel(11)->seconds();
+        $this->artisan('delivery:track')->assertSuccessful();
+
+        $job->refresh();
+        $this->assertSame('failed', $job->status);
+        $this->assertSame('ride_inactive_in_transit', $job->failure_reason);
+        $this->actingAs($job->order->buyer)->getJson("/api/delivery/orders/{$job->order_id}")
+            ->assertJsonPath('data.actions.can_retry', false);
+        Log::shouldHaveReceived('critical')->withArgs(fn ($message) => str_contains($message, 'ride_inactive_in_transit'));
+    }
+
     public function test_finished_rides_are_never_polled(): void
     {
         $this->boltMoves($this->bookedJob(), 'COMPLETED');

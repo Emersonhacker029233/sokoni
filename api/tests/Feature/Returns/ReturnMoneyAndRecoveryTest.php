@@ -168,4 +168,21 @@ class ReturnMoneyAndRecoveryTest extends TestCase
         $this->actingAsAdmin(User::factory()->admin()->create())->get('/admin/returns')->assertOk()->assertSee('Item stuck with Bolt');
         Livewire::test(ListReturnRequests::class)->filterTable('needs_admin', true)->assertCanSeeTableRecords([$return]);
     }
+
+    public function test_a_ride_back_bolt_calls_inactive_stops_being_polled(): void
+    {
+        $return = $this->requestedReturn('wrong_item');
+        $this->asSeller($return)->postJson("/api/returns/{$return->id}/accept")->assertOk();
+        $this->asBuyer($return)->postJson("/api/returns/{$return->id}/book")->assertOk();
+        $this->boltFailNext('details', 409, 'RIDE_BOOKER_API_INACTIVE_RIDE_REQUESTED');
+
+        $this->travel(11)->seconds();
+        $this->artisan('delivery:track')->assertSuccessful();
+
+        $return->refresh();
+        $this->assertSame('failed', $return->ride_status);
+        $this->assertSame('INACTIVE_RIDE_REQUESTED', $return->provider_state);
+        $this->assertSame('accepted', $return->status, 'still with the buyer: they can book again');
+        $this->assertFalse($return->isRideActive());
+    }
 }

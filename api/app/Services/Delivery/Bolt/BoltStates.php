@@ -22,15 +22,23 @@ namespace App\Services\Delivery\Bolt;
  * | PAYMENT_BOOKING_FAILED      | failed               | payment_booking_failed    |
  * | CANCELLED                   | failed               | provider_cancelled(*)     |
  * | CLIENT_CANCELLED            | failed               | client_cancelled(*)       |
+ * | (ride inactive, see below)  | failed               | ride_inactive(*)          |
  *
  * (*) Only when Sokoni did not cancel it itself (a job Sokoni cancelled is
  * already terminal and is never synced again). With the parcel already in
  * the car the reason gets an `_in_transit` suffix and support is alerted:
  * the goods must be recovered by a person, not by a button.
+ *
+ * RIDE_INACTIVE is not a Bolt ride state. It is what Sokoni records when
+ * Bolt answers RIDE_BOOKER_API_INACTIVE_RIDE_REQUESTED or MISSING_ORDER
+ * for a ride Sokoni still thought was running. Bolt's guide says: stop
+ * polling and tell the user the ride is no longer active.
  */
 final class BoltStates
 {
     public const ACTIVE = ['SEARCHING', 'DRIVER_ON_ROUTE_TO_CLIENT', 'ARRIVED_AT_CLIENT', 'DRIVING_WITH_CLIENT'];
+
+    public const RIDE_INACTIVE = 'INACTIVE_RIDE_REQUESTED';
 
     /** Before the parcel leaves the pickup point: the ride can still be cancelled. */
     public const BEFORE_PICKUP = ['SEARCHING', 'DRIVER_ON_ROUTE_TO_CLIENT', 'ARRIVED_AT_CLIENT'];
@@ -51,6 +59,7 @@ final class BoltStates
             'PAYMENT_BOOKING_FAILED' => ['status' => 'failed', 'failure_reason' => 'payment_booking_failed'],
             'CANCELLED' => ['status' => 'failed', 'failure_reason' => $parcelInCar ? 'provider_cancelled_in_transit' : 'provider_cancelled'],
             'CLIENT_CANCELLED' => ['status' => 'failed', 'failure_reason' => $parcelInCar ? 'client_cancelled_in_transit' : 'client_cancelled'],
+            self::RIDE_INACTIVE => ['status' => 'failed', 'failure_reason' => $parcelInCar ? 'ride_inactive_in_transit' : 'ride_inactive'],
             default => null,
         };
     }
@@ -68,7 +77,7 @@ final class BoltStates
             'DRIVING_WITH_CLIENT' => 'on_the_way',
             'COMPLETED' => 'delivered',
             'NO_DRIVER_FOUND' => 'no_driver_found',
-            'CLIENT_DID_NOT_SHOW', 'PAYMENT_BOOKING_FAILED', 'CANCELLED', 'CLIENT_CANCELLED' => 'failed',
+            'CLIENT_DID_NOT_SHOW', 'PAYMENT_BOOKING_FAILED', 'CANCELLED', 'CLIENT_CANCELLED', self::RIDE_INACTIVE => 'failed',
             default => null,
         };
     }
@@ -76,6 +85,6 @@ final class BoltStates
     /** Reasons the buyer can fix by booking again (the parcel is still at the shop). */
     public static function retryable(?string $failureReason): bool
     {
-        return in_array($failureReason, ['no_driver_found', 'shop_no_show', 'payment_booking_failed', 'provider_cancelled', 'client_cancelled', 'booking_failed', 'quote_failed', 'no_driver_available', 'shop_phone_invalid'], true);
+        return in_array($failureReason, ['no_driver_found', 'shop_no_show', 'payment_booking_failed', 'provider_cancelled', 'client_cancelled', 'booking_failed', 'quote_failed', 'no_driver_available', 'shop_phone_invalid', 'ride_inactive'], true);
     }
 }

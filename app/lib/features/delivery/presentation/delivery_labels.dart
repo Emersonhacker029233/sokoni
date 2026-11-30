@@ -59,7 +59,7 @@ String deliveryProblemBody(AppLocalizations l10n, String? reason) => switch (rea
   'area_not_serviced' => l10n.deliveryBoltNotServiced,
   'no_driver_found' || 'no_driver_available' => l10n.deliveryNoDriverBody,
   'shop_no_show' => l10n.deliveryBoltShopNoShow,
-  'provider_cancelled_in_transit' || 'client_cancelled_in_transit' => l10n.deliveryBoltCancelledInTransit,
+  'provider_cancelled_in_transit' || 'client_cancelled_in_transit' || 'ride_inactive_in_transit' => l10n.deliveryBoltCancelledInTransit,
   'booking_failed' || 'quote_failed' || 'payment_booking_failed' || 'shop_phone_invalid' => l10n.deliveryBoltBookingFailed,
   _ => l10n.deliveryBoltCancelledByBolt,
 };

@@ -406,7 +406,10 @@ class DeliveryJobService
         } catch (BoltApiException $e) {
             DeliveryJob::query()->whereKey($job->id)->update(['last_polled_at' => now()]);
             if ($e->is('MISSING_ORDER', 'INACTIVE_RIDE_REQUESTED')) {
-                Log::error("[bolt] ride {$job->provider_ref} of job #{$job->id} is unknown or inactive at Bolt", $e->context());
+                // Bolt: "stop polling; the ride is no longer active". The job leaves the tracked statuses.
+                Log::error("[bolt] ride {$job->provider_ref} of job #{$job->id} is unknown or inactive at Bolt; tracking stopped", $e->context());
+
+                return $this->apply($job, new BoltRideDetails((string) $job->provider_ref, BoltStates::RIDE_INACTIVE));
             }
 
             return $job->fresh();
@@ -463,7 +466,7 @@ class DeliveryJobService
             return $job->fresh(); // changed by someone else in the meantime
         }
 
-        if (in_array($target['failure_reason'], ['provider_cancelled_in_transit', 'client_cancelled_in_transit', 'payment_booking_failed'], true)) {
+        if (in_array($target['failure_reason'], ['provider_cancelled_in_transit', 'client_cancelled_in_transit', 'ride_inactive_in_transit', 'payment_booking_failed'], true)) {
             Log::critical("[bolt] job #{$job->id} (order {$job->order->code}) failed: {$target['failure_reason']}. Support must act.", [
                 'ride_id' => $job->provider_ref, 'bolt_state' => $details->state,
             ]);

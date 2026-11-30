@@ -444,8 +444,14 @@ class ReturnService
 
         try {
             $details = $this->bolt->client()->rideDetails($return->provider_ref);
-        } catch (BoltApiException) {
+        } catch (BoltApiException $e) {
             ReturnRequest::query()->whereKey($return->id)->update(['last_polled_at' => now()]);
+            if ($e->is('MISSING_ORDER', 'INACTIVE_RIDE_REQUESTED')) {
+                // Bolt: "stop polling; the ride is no longer active". The ride fails like a cancelled one.
+                Log::error("[returns] ride {$return->provider_ref} of return #{$return->id} is unknown or inactive at Bolt; tracking stopped", $e->context());
+
+                return $this->applyRide($return, new BoltRideDetails((string) $return->provider_ref, BoltStates::RIDE_INACTIVE));
+            }
 
             return $return->fresh();
         }
