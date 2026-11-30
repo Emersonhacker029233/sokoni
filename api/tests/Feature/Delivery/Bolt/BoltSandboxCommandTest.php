@@ -54,6 +54,35 @@ class BoltSandboxCommandTest extends TestCase
         $this->artisan('bolt:sandbox state 4242 COMPLETED')
             ->expectsOutputToContain('x-bolt-error-code: RIDE_BOOKER_API_MISSING_ORDER')
             ->expectsOutputToContain('x-bolt-tracking: trk-state')
+            ->doesntExpectOutputToContain('Bolt no longer knows the sandbox')
             ->assertFailed();
+    }
+
+    public function test_an_expired_sandbox_says_what_to_do(): void
+    {
+        $this->boltFailNext('state', 404, 'RIDE_BOOKER_API_SANDBOX_NOT_FOUND');
+
+        $this->artisan('bolt:sandbox state 1001 COMPLETED')
+            ->expectsOutputToContain('Bolt no longer knows the sandbox BOLT_SANDBOX_UUID=sandbox-uuid-1')
+            ->expectsOutputToContain('php artisan bolt:sandbox create')
+            ->assertFailed();
+    }
+
+    public function test_an_expired_sandbox_without_a_named_code_is_recognised_by_its_404(): void
+    {
+        $this->boltFailNext('state', 404);
+
+        $this->artisan('bolt:sandbox state 1001 COMPLETED')
+            ->expectsOutputToContain('Bolt no longer knows the sandbox')
+            ->assertFailed();
+    }
+
+    public function test_create_with_a_webhook_token_says_where_sandbox_webhooks_land_and_never_prints_the_token(): void
+    {
+        $this->artisan('bolt:sandbox create')
+            ->expectsOutputToContain('BOLT_SANDBOX_UUID=')
+            ->expectsOutputToContain('/api/webhooks/bolt')
+            ->doesntExpectOutputToContain('hook-secret')
+            ->assertSuccessful();
     }
 }

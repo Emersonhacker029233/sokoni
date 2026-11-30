@@ -242,6 +242,10 @@ class BoltClient
                 continue;
             }
 
+            if ($this->isSandbox() && $withUuid && ($exception->is('SANDBOX', 'UUID') || (in_array($exception->status, [404, 410], true) && ! $exception->is('MISSING_ORDER')))) {
+                Log::error('[bolt] the sandbox in BOLT_SANDBOX_UUID looks expired: run `php artisan bolt:sandbox create` and put the new uuid in .env', $exception->context());
+            }
+
             throw $exception;
         }
     }

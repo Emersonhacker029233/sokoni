@@ -44,13 +44,30 @@ class BoltSandbox extends Command
                 default => $this->invalid(),
             };
         } catch (BoltApiException $e) {
-            $this->error($e->getMessage());
+            $this->error($e->adminMessage());
             foreach ($e->context() as $key => $value) {
                 $this->line("  {$key}: ".(is_scalar($value) ? $value : json_encode($value)));
+            }
+            if ($this->argument('action') !== 'create' && self::sandboxGone($e)) {
+                $uuid = (string) config('delivery.bolt.sandbox_uuid');
+                $this->warn("Bolt no longer knows the sandbox BOLT_SANDBOX_UUID={$uuid}: Bolt deletes sandboxes after a while, with every ride in them.");
+                $this->warn('Run `php artisan bolt:sandbox create`, put the new uuid in BOLT_SANDBOX_UUID, run `php artisan config:clear`, then book a new test delivery.');
             }
 
             return self::FAILURE;
         }
+    }
+
+    /**
+     * A sandbox call refused for the sandbox itself rather than for a ride:
+     * Bolt names the sandbox or uuid, or answers 404/410 without saying the
+     * ride is missing. (Bolt's exact code is to be confirmed against its
+     * OpenAPI file; these checks cover either form.)
+     */
+    public static function sandboxGone(BoltApiException $e): bool
+    {
+        return $e->is('SANDBOX', 'UUID')
+            || (in_array($e->status, [404, 410], true) && ! $e->is('MISSING_ORDER'));
     }
 
     private function create(BoltClient $bolt): int
@@ -58,6 +75,13 @@ class BoltSandbox extends Command
         $uuid = $bolt->sandboxCreate();
         $this->info('Sandbox created. Add this line to .env, then clear the config cache:');
         $this->line("BOLT_SANDBOX_UUID={$uuid}");
+
+        if (filled(config('delivery.bolt.webhook_token'))) {
+            // The token itself is never printed: it is in .env already.
+            $this->line('');
+            $this->info('Sandbox webhooks: Sokoni accepts them at '.url('/api/webhooks/bolt').' with BOLT_WEBHOOK_TOKEN, for this sandbox only.');
+            $this->line('Ask Bolt to send this sandbox\'s events there (docs/delivery/BOLT.md, "Webhooks"). Switching them on from this command waits for the field names in Bolt\'s OpenAPI file.');
+        }
 
         return self::SUCCESS;
     }
