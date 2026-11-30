@@ -248,7 +248,7 @@ class BoltClient
 
                 continue;
             }
-            if (in_array($response->status(), BoltApiException::TRANSIENT_STATUSES, true) && $attempt < $maxAttempts) {
+            if (in_array($response->status(), BoltApiException::TRANSIENT_STATUSES, true) && $attempt < $maxAttempts && ! $exception->isAccountNotEnabled()) {
                 $this->backoff($attempt, $response);
 
                 continue;

@@ -305,6 +305,53 @@ class BoltClientTest extends TestCase
         Sleep::assertNeverSlept();
     }
 
+    public function test_the_error_name_is_read_from_the_body_when_the_headers_lack_it(): void
+    {
+        // Bolt's guide: every error body has at least {code, message}.
+        Http::fake([
+            self::TOKEN_URL => $this->tokenResponse(),
+            self::SANDBOX_V2.'/rides/estimations*' => Http::response(['code' => 12345, 'message' => 'RIDE_BOOKER_API_NO_MATCHING_CITY'], 422),
+        ]);
+
+        try {
+            $this->boltClient()->estimate($this->stops());
+            $this->fail('expected a BoltApiException');
+        } catch (BoltApiException $e) {
+            $this->assertSame('12345', $e->errorCode);
+            $this->assertSame('RIDE_BOOKER_API_NO_MATCHING_CITY', $e->errorMessage);
+            $this->assertTrue($e->isNotServiced());
+        }
+    }
+
+    public function test_an_account_bolt_has_not_enabled_is_not_retried_and_says_who_can_fix_it(): void
+    {
+        Http::fake([
+            self::TOKEN_URL => $this->tokenResponse(),
+            // Bolt's guide: wrong scope or a client not enabled shows as x-bolt-error-code 503 / NOT_AUTHORIZED.
+            self::SANDBOX_V2.'/rides/estimations*' => Http::response(['code' => 503, 'message' => 'NOT_AUTHORIZED'], 503, ['x-bolt-error-code' => '503', 'x-bolt-error-message' => 'NOT_AUTHORIZED']),
+            self::SANDBOX.'/rides/details*' => Http::response('', 403, ['x-bolt-error-code' => '55025', 'x-bolt-error-message' => 'RIDE_BOOKER_API_OPERATOR_ACCOUNT_NOT_ACTIVE']),
+        ]);
+        $client = $this->boltClient();
+
+        try {
+            $client->estimate($this->stops());
+            $this->fail('expected a BoltApiException');
+        } catch (BoltApiException $e) {
+            $this->assertFalse($e->isTransient());
+            $this->assertTrue($e->isAccountProblem());
+            $this->assertStringContainsString('scope ridebooker:api', $e->adminMessage());
+        }
+        Sleep::assertNeverSlept();
+
+        try {
+            $client->rideDetails('1001');
+            $this->fail('expected a BoltApiException');
+        } catch (BoltApiException $e) {
+            $this->assertTrue($e->isAccountProblem());
+            $this->assertStringContainsString('inactive or blocked. A new token will not help', $e->adminMessage());
+        }
+    }
+
     public function test_a_401_fetches_a_new_token_once(): void
     {
         Http::fake([

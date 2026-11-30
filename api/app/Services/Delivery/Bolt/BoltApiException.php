@@ -11,10 +11,11 @@ use Throwable;
  * Bolt asks partners to quote in support tickets (x-bolt-error-code,
  * x-bolt-error-message, x-bolt-tracking) and any 400 validation errors.
  *
- * Bolt documents its error codes by name (RIDE_BOOKER_API_AREA_NOT_SERVICED,
- * ...) but says the header holds "a specific number". `is()` therefore
- * matches a name in the code header OR the message header, so the checks
- * keep working whichever form a given response uses.
+ * Bolt's guide: x-bolt-error-code is a number (55025), the name
+ * (RIDE_BOOKER_API_OPERATOR_ACCOUNT_NOT_ACTIVE) is in x-bolt-error-message,
+ * and the JSON body repeats both as {code, message}. The body fills in
+ * whatever the headers leave out, and `is()` matches a name in either
+ * field, so the checks keep working whichever form a response uses.
  */
 class BoltApiException extends RuntimeException
 {
@@ -38,9 +39,12 @@ class BoltApiException extends RuntimeException
 
     public static function fromResponse(string $operation, Response $response): self
     {
-        $code = $response->header('x-bolt-error-code') ?: null;
-        $message = $response->header('x-bolt-error-message') ?: null;
-        $validation = $response->json('validation_errors');
+        $body = $response->json();
+        $body = is_array($body) ? $body : [];
+        $fromBody = fn (string $key) => is_scalar($body[$key] ?? null) && trim((string) $body[$key]) !== '' ? mb_substr(trim((string) $body[$key]), 0, 200) : null;
+        $code = $response->header('x-bolt-error-code') ?: $fromBody('code');
+        $message = $response->header('x-bolt-error-message') ?: $fromBody('message');
+        $validation = $body['validation_errors'] ?? null;
         $retryAfter = $response->header('Retry-After');
 
         return new self(
@@ -86,6 +90,10 @@ class BoltApiException extends RuntimeException
     /** Worth trying again later: no connection, rate limited, a Bolt-side 5xx, or one of Bolt's "retry after backoff" codes. */
     public function isTransient(): bool
     {
+        if ($this->isAccountNotEnabled()) {
+            return false; // Bolt's guide: a retry or a new token will not help.
+        }
+
         return ($this->status === null && $this->previous() !== null)
             || in_array($this->status, self::TRANSIENT_STATUSES, true)
             || $this->is('INTERNAL_ORDER_CREATION_FAILED', 'UNABLE_TO_LOCATE_DRIVER', 'FARE_BREAKDOWN_UNAVAILABLE');
@@ -106,7 +114,18 @@ class BoltApiException extends RuntimeException
     /** Bolt can't charge Sokoni's Bolt Business account (overdue invoice, payment method). An admin must act. */
     public function isAccountProblem(): bool
     {
-        return in_array($this->status, [401, 403], true) || $this->is('INVALID_PAYMENT_METHOD');
+        return in_array($this->status, [401, 403], true) || $this->is('INVALID_PAYMENT_METHOD') || $this->isAccountNotEnabled();
+    }
+
+    /**
+     * Bolt's guide: NOT_AUTHORIZED (token without scope ridebooker:api, or a
+     * client not yet enabled for the Ride Booker API) and
+     * OPERATOR_ACCOUNT_NOT_ACTIVE (code 55025: the Bolt Business account is
+     * inactive or blocked). Only Bolt's account manager can fix either.
+     */
+    public function isAccountNotEnabled(): bool
+    {
+        return $this->is('NOT_AUTHORIZED', 'OPERATOR_ACCOUNT_NOT_ACTIVE', '55025');
     }
 
     /**
@@ -128,6 +147,8 @@ class BoltApiException extends RuntimeException
             $this->is('UNABLE_TO_LOCATE_DRIVER') => 'Bolt has no position for the driver right now; the map shows the last one.',
             $this->is('FARE_BREAKDOWN_UNAVAILABLE') => "Bolt's receipt is not ready yet. Sokoni asks again every 5 minutes for 3 days.",
             $this->is('INTERNAL_ORDER_CREATION_FAILED') => 'Bolt failed to create the ride on its side. Retried with backoff.',
+            $this->is('OPERATOR_ACCOUNT_NOT_ACTIVE', '55025') => "Bolt says Sokoni's Bolt Business account is inactive or blocked. A new token will not help: send Bolt's account manager the BOLT_CLIENT_ID and this x-bolt-tracking value.",
+            $this->is('NOT_AUTHORIZED') => 'Bolt says this client may not use the Ride Booker API: either the token lacks scope ridebooker:api or Bolt has not enabled the client for this environment (sandbox or production). Ask Bolt with the BOLT_CLIENT_ID.',
             in_array($this->status, [401, 403], true) => "Bolt refused Sokoni's credentials. Check BOLT_CLIENT_ID and BOLT_CLIENT_SECRET, or ask Bolt whether the Ride Booker API is enabled.",
             $this->status === 429 => 'Bolt is rate limiting Sokoni. Retried with backoff.',
             default => null,
