@@ -3,14 +3,14 @@
 namespace App\Services\Delivery\Bolt;
 
 /**
- * GET /rides/cancellation_fee: what Bolt would charge Sokoni for
- * cancelling the ride now. Asked just before every Sokoni cancel and kept
- * on the delivery's admin timeline only; the buyer never sees it (their
- * timeline shows status changes alone).
+ * GET /reseller/v1/rides/cancellation_fee: what Bolt would charge Sokoni
+ * for cancelling the ride now. Bolt's OpenAPI file:
+ * { ride_id, amount (major units, 0 = free), currency_code }. A snapshot:
+ * the fee applied may differ, so Sokoni cancels straight after asking.
  *
- * The field names are read defensively until they are checked against
- * Bolt's OpenAPI file (docs/delivery/BOLT.md, "Still to confirm"), and
- * Bolt's whole answer is kept next to the parsed amount for the admin.
+ * Asked just before every Sokoni cancel and kept on the delivery's admin
+ * timeline only; the buyer never sees it (their timeline shows status
+ * changes alone). Bolt's whole answer is kept next to the parsed amount.
  */
 final class BoltCancellationFee
 {
@@ -23,23 +23,13 @@ final class BoltCancellationFee
 
     public static function fromArray(array $body): self
     {
-        $amount = null;
-        $currency = null;
-        foreach (['cancellation_fee', 'fee', 'amount', 'price'] as $key) {
-            $value = $body[$key] ?? null;
-            if (is_numeric($value)) {
-                $amount = (float) $value;
-                break;
-            }
-            if (is_array($value) && is_numeric($value['amount'] ?? $value['value'] ?? null)) {
-                $amount = (float) ($value['amount'] ?? $value['value']);
-                $currency = $value['currency_code'] ?? $value['currency'] ?? null;
-                break;
-            }
-        }
-        $currency ??= $body['currency_code'] ?? $body['currency'] ?? null;
+        $currency = $body['currency_code'] ?? null;
 
-        return new self($amount, is_string($currency) && $currency !== '' ? strtoupper($currency) : null, self::bounded($body));
+        return new self(
+            is_numeric($body['amount'] ?? null) ? (float) $body['amount'] : null,
+            is_string($currency) && $currency !== '' ? strtoupper($currency) : null,
+            self::bounded($body),
+        );
     }
 
     /** @return array{amount: ?float, currency: ?string, bolt: array} */

@@ -5,13 +5,16 @@ namespace App\Services\Delivery\Bolt;
 use Illuminate\Http\Request;
 
 /**
- * One call to POST /api/webhooks/bolt, read leniently: only the fields
- * Sokoni uses are picked out, anything else Bolt adds is ignored. The
- * fields may sit at the top level (Bolt's guide: ride_id, type, state) or
- * inside a `data`, `payload` or `ride` object.
+ * One call to POST /api/webhooks/bolt. Bolt's guide, ride.state_changed.v1:
  *
- * Sandbox events carry the header `X-Bolt-Environment: Sandbox` and the
- * sandbox's uuid in `event_sandbox_id`.
+ *   { event_id, event_type, event_created_at, ride_id, type, state,
+ *     event_occurred_at, reason? }
+ *
+ * all at the top level. Only the fields Sokoni uses are picked out;
+ * anything Bolt adds later is ignored, and unknown values are kept as
+ * they came. Sandbox events also carry the header
+ * `X-Bolt-Environment: Sandbox` and the sandbox's uuid in
+ * `event_sandbox_id`; production events never have either.
  */
 final class BoltWebhookEvent
 {
@@ -29,32 +32,22 @@ final class BoltWebhookEvent
     public static function fromRequest(Request $request): self
     {
         $body = $request->json()->all();
-        $find = function (string ...$keys) use ($body): ?string {
-            foreach ([$body, $body['data'] ?? null, $body['payload'] ?? null, $body['ride'] ?? null] as $level) {
-                if (! is_array($level)) {
-                    continue;
-                }
-                foreach ($keys as $key) {
-                    $value = $level[$key] ?? null;
-                    if (is_scalar($value) && trim((string) $value) !== '') {
-                        return mb_substr(trim((string) $value), 0, 100);
-                    }
-                }
-            }
+        $field = function (string $key) use ($body): ?string {
+            $value = $body[$key] ?? null;
 
-            return null;
+            return is_scalar($value) && trim((string) $value) !== '' ? mb_substr(trim((string) $value), 0, 100) : null;
         };
         $upper = fn (?string $v) => $v === null ? null : strtoupper($v);
-        $rideId = $find('ride_id');
+        $rideId = $field('ride_id');
 
         return new self(
-            $find('event_id'),
-            $upper($find('event_type')),
+            $field('event_id'),
+            $field('event_type'),
             $rideId !== null && preg_match('/^[A-Za-z0-9_-]{1,64}$/', $rideId) === 1 ? $rideId : null,
-            $upper($find('type', 'ride_type')),
-            $upper($find('state', 'ride_state')),
-            $upper($find('reason', 'state_reason', 'cancellation_reason')),
-            $find('event_sandbox_id'),
+            $upper($field('type')),
+            $upper($field('state')),
+            $upper($field('reason')),
+            $field('event_sandbox_id'),
             strcasecmp(trim((string) $request->header('X-Bolt-Environment')), 'sandbox') === 0,
         );
     }

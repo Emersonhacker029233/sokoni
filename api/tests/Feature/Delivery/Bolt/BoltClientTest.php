@@ -80,7 +80,7 @@ class BoltClientTest extends TestCase
             return Http::response(match (true) {
                 str_contains($r->url(), '/estimations') => ['categories' => [], 'stops' => []],
                 str_contains($r->url(), '/receipt') => ['ride_id' => 1001, 'amount' => 1],
-                str_contains($r->url(), '/cancellation_fee') => ['cancellation_fee' => 0],
+                str_contains($r->url(), '/cancellation_fee') => ['ride_id' => 1001, 'amount' => 0, 'currency_code' => 'TZS'],
                 str_contains($r->url(), '/rides/create') => ['ride_id' => 1001],
                 default => ['ride_id' => 1001, 'state' => 'SEARCHING', 'location' => ['lat' => -6.8, 'lng' => 39.2]],
             });
@@ -369,21 +369,22 @@ class BoltClientTest extends TestCase
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'receipt') && $r->hasHeader('Authorization', 'Bearer new'));
     }
 
-    public function test_the_cancellation_fee_is_read_from_a_flat_or_nested_answer_and_kept_whole(): void
+    public function test_the_cancellation_fee_is_read_from_bolts_answer_and_kept_whole(): void
     {
+        // GetCancellationFeeResponse: { ride_id, amount (major units, 0 = free), currency_code }.
         Http::fake([
             self::TOKEN_URL => $this->tokenResponse(),
             self::SANDBOX.'/rides/cancellation_fee*' => Http::sequence()
-                ->push(['ride_id' => 1001, 'cancellation_fee' => 1500, 'currency_code' => 'TZS'])
-                ->push(['ride_id' => 1001, 'fee' => ['amount' => 2000.5, 'currency_code' => 'tzs']])
+                ->push(['ride_id' => 1001, 'amount' => 1500.5, 'currency_code' => 'TZS'])
+                ->push(['ride_id' => 1001, 'amount' => 0, 'currency_code' => 'tzs'])
                 ->push(['ride_id' => 1001]),
         ]);
         $client = $this->boltClient();
 
-        $flat = $client->cancellationFee('1001');
-        $this->assertSame([1500.0, 'TZS'], [$flat->amount, $flat->currency]);
-        $nested = $client->cancellationFee('1001');
-        $this->assertSame([2000.5, 'TZS'], [$nested->amount, $nested->currency]);
+        $fee = $client->cancellationFee('1001');
+        $this->assertSame([1500.5, 'TZS'], [$fee->amount, $fee->currency]);
+        $free = $client->cancellationFee('1001');
+        $this->assertSame([0.0, 'TZS'], [$free->amount, $free->currency]);
         $none = $client->cancellationFee('1001');
         $this->assertNull($none->amount);
         $this->assertSame(['ride_id' => 1001], $none->raw, "Bolt's answer is kept for the admin as it came");

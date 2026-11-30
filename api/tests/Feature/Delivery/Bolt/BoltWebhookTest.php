@@ -60,33 +60,38 @@ class BoltWebhookTest extends TestCase
         $this->assertSame(1, $job->events()->where('type', 'provider_webhook')->count());
     }
 
-    public function test_unknown_fields_and_a_nested_event_are_read_and_answered_200(): void
+    public function test_bolts_documented_event_with_unknown_fields_is_read_and_answered_200(): void
     {
         $job = $this->bookedJob();
         $this->live();
         $this->boltState('1001', 'ARRIVED_AT_CLIENT');
 
+        // Bolt's guide, ride.state_changed.v1, plus fields Bolt may add without a new version.
         $this->hook([
-            'event_id' => 'ev-1',
-            'event_type' => 'ride_state_changed',
-            'occurred_at' => '2026-11-30T10:00:00Z',
-            'data' => ['ride_id' => 1001, 'type' => 'ON_DEMAND', 'state' => 'ARRIVED_AT_CLIENT', 'something_new' => ['x' => 1]],
+            'event_id' => 'ac2eb2a6-9858-4432-bc19-6eb86493590c',
+            'event_type' => 'ride.state_changed.v1',
+            'event_created_at' => 1792141207,
+            'ride_id' => 1001,
+            'type' => 'ON_DEMAND',
+            'state' => 'ARRIVED_AT_CLIENT',
+            'event_occurred_at' => 1792141206,
+            'something_new' => ['x' => 1],
         ])->assertOk()->assertJson(['handled' => true]);
 
         $this->assertSame('arrived_at_shop', $job->fresh()->status);
         $meta = $job->events()->where('type', 'provider_webhook')->sole()->meta;
-        $this->assertSame(['event_id' => 'ev-1', 'event_type' => 'RIDE_STATE_CHANGED', 'state' => 'ARRIVED_AT_CLIENT'], $meta);
+        $this->assertSame(['event_id' => 'ac2eb2a6-9858-4432-bc19-6eb86493590c', 'event_type' => 'ride.state_changed.v1', 'state' => 'ARRIVED_AT_CLIENT'], $meta);
     }
 
     public function test_a_repeated_event_is_handled_once_but_another_type_of_the_same_id_is_not_a_repeat(): void
     {
         $job = $this->bookedJob();
         $this->live();
-        $event = ['event_id' => 'ev-7', 'event_type' => 'RIDE_STATE_CHANGED', 'ride_id' => 1001, 'state' => 'SEARCHING'];
+        $event = ['event_id' => 'ev-7', 'event_type' => 'ride.state_changed.v1', 'ride_id' => 1001, 'type' => 'ON_DEMAND', 'state' => 'SEARCHING'];
 
         $this->hook($event)->assertOk()->assertJson(['handled' => true]);
         $this->hook($event)->assertOk()->assertJson(['handled' => false, 'duplicate' => true]);
-        $this->hook([...$event, 'event_type' => 'RIDE_DRIVER_CHANGED'])->assertOk()->assertJson(['handled' => true]);
+        $this->hook([...$event, 'event_type' => 'ride.state_changed.v2'])->assertOk()->assertJson(['handled' => true]);
 
         $this->assertSame(2, $job->events()->where('type', 'provider_webhook')->count());
     }

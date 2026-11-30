@@ -48,8 +48,8 @@ trait FakesBolt
 
     protected int $boltNextRide = 1001;
 
-    /** What GET /rides/cancellation_fee answers (field names to confirm against Bolt's OpenAPI file). */
-    protected array $boltCancellationFee = ['cancellation_fee' => 1500, 'currency_code' => 'TZS'];
+    /** What GET /rides/cancellation_fee answers (Bolt's GetCancellationFeeResponse, with the ride_id added). */
+    protected array $boltCancellationFee = ['amount' => 1500, 'currency_code' => 'TZS'];
 
     /**
      * What the ride-location endpoint answers per ride while it is active.
