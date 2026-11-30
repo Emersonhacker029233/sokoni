@@ -5,6 +5,7 @@ namespace Tests\Feature\Delivery\Bolt;
 use App\Services\Delivery\DeliveryJobService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Delivery\DeliveryTestHelpers;
 use Tests\TestCase;
 
@@ -96,6 +97,64 @@ class BoltBookingTest extends TestCase
             ->assertJsonPath('data.actions.can_cancel', true);
         $buyer = $job->order->buyer;
         $this->assertTrue($this->pushes->to($buyer)->contains(fn ($p) => $p['title'] === __('delivery.push.buyer_not_serviced.title', [], $buyer->preferredLocale())));
+        $this->assertStringContainsString("Bolt does not serve the shop's area", $job->events()->where('type', 'provider_error')->sole()->note);
+    }
+
+    public function test_a_fare_refused_twice_is_not_estimated_a_third_time(): void
+    {
+        $job = $this->paidJob();
+        $this->boltFailNext('create', 400, 'RIDE_BOOKER_API_INVALID_FARE_ID');
+        $this->boltFailNext('create', 400, 'RIDE_BOOKER_API_FARE_ID_DECRYPTION_ERROR');
+        $faresBefore = count($this->boltFareIds);
+
+        $job = $this->markReady($job->order);
+
+        $this->assertSame('no_driver_found', $job->status);
+        $this->assertSame('booking_failed', $job->failure_reason);
+        $this->assertSame($faresBefore + 6, count($this->boltFareIds), 'two estimates of three categories, no third');
+        $this->assertStringContainsString('The fare had expired', $job->events()->where('type', 'provider_error')->sole()->note);
+    }
+
+    /**
+     * Bolt's documented create errors, each with what an admin reads on the delivery's timeline.
+     *
+     * @return array<string, array{string, int, string, string, string}>
+     */
+    public static function createErrors(): array
+    {
+        return [
+            'no matching city' => ['estimate', 422, 'RIDE_BOOKER_API_NO_MATCHING_CITY', 'area_not_serviced', "Check the shop's location pin"],
+            'area not serviced at create' => ['create', 422, 'RIDE_BOOKER_API_AREA_NOT_SERVICED', 'area_not_serviced', "Bolt does not serve the shop's area"],
+            'invalid phone' => ['create', 400, 'RIDE_BOOKER_API_INVALID_PHONE_NUMBER', 'shop_phone_invalid', 'mobile number in E.164'],
+        ];
+    }
+
+    #[DataProvider('createErrors')]
+    public function test_each_documented_create_error_reads_clearly_for_admins(string $operation, int $status, string $code, string $reason, string $adminText): void
+    {
+        $job = $this->paidJob();
+        $this->boltFailNext($operation, $status, $code);
+
+        $job = $this->markReady($job->order);
+
+        $this->assertSame('no_driver_found', $job->status);
+        $this->assertSame($reason, $job->failure_reason);
+        $note = $job->events()->where('type', 'provider_error')->sole()->note;
+        $this->assertStringContainsString($adminText, $note);
+        $this->assertStringContainsString($code, $note, 'the raw Bolt code stays next to the plain words');
+    }
+
+    public function test_a_refused_payment_method_waits_for_an_admin_with_a_clear_note(): void
+    {
+        Log::spy();
+        $job = $this->paidJob();
+        $this->boltFailNext('create', 400, 'RIDE_BOOKER_API_INVALID_PAYMENT_METHOD');
+
+        $job = $this->markReady($job->order);
+
+        $this->assertSame('awaiting_ready', $job->status, 'kept for a retry once the account is fixed');
+        $this->assertStringContainsString('pays as "business"', $job->events()->where('type', 'provider_error')->sole()->note);
+        Log::shouldHaveReceived('critical')->withArgs(fn ($message) => str_contains($message, 'payment method'));
     }
 
     public function test_bolt_errors_are_retried_with_backoff_by_the_minute_cron(): void

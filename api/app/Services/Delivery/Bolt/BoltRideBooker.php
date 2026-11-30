@@ -89,7 +89,7 @@ class BoltRideBooker
                     continue;
                 }
                 if ($e->isNotServiced()) {
-                    throw new DeliveryUnavailableException('area_not_serviced', __('delivery.errors.area_not_serviced'));
+                    throw new DeliveryUnavailableException('area_not_serviced', __('delivery.errors.area_not_serviced'), $e);
                 }
                 throw $e;
             }
@@ -106,7 +106,7 @@ class BoltRideBooker
             $estimates = $this->client->estimate([$from, $to]);
         } catch (BoltApiException $e) {
             if ($e->isNotServiced()) {
-                throw new DeliveryUnavailableException('area_not_serviced', __('delivery.errors.area_not_serviced'));
+                throw new DeliveryUnavailableException('area_not_serviced', __('delivery.errors.area_not_serviced'), $e);
             }
             throw $e;
         }

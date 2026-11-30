@@ -109,6 +109,39 @@ class BoltApiException extends RuntimeException
         return in_array($this->status, [401, 403], true) || $this->is('INVALID_PAYMENT_METHOD');
     }
 
+    /**
+     * What an admin should know or do, in plain words, for the error codes
+     * Bolt documents. Null for anything else (the raw message then stands).
+     */
+    public function adminHint(): ?string
+    {
+        return match (true) {
+            $this->isFareRejected() => 'The fare had expired (5 minutes) or was already used. Sokoni estimates once more for a new fare.',
+            $this->is('NO_MATCHING_CITY') => "Bolt could not match the shop's map pin to a city it serves. Check the shop's location pin.",
+            $this->is('NO_MATCHING_ADDRESS_FOR_PICKUP_COORDINATE') => "Bolt found no address at the shop's map pin. Check the shop's location pin.",
+            $this->is('AREA_NOT_SERVICED') => "Bolt does not serve the shop's area. The buyer was offered pickup; nothing to fix in Sokoni.",
+            $this->is('INVALID_PHONE_NUMBER') => "Bolt refused the shop's phone number: it must be a mobile number in E.164 (+2557..., +2556...). The shop owner was asked to fix it.",
+            $this->is('INVALID_PAYMENT_METHOD') => "Bolt refused the payment method. Check that Sokoni's Bolt Business account pays as \"business\" and has no overdue invoice.",
+            $this->is('INVALID_STOPS_LENGTH') => 'Bolt needs 2 to 4 stops. This is a Sokoni bug: report it to the developers.',
+            $this->is('ORDER_INVALID_STATE_FOR_CANCELLATION', 'INTERNAL_ORDER_CANCELLATION_FAILED') => 'Bolt says the ride can no longer be cancelled (collected or already ended). The ride was read again.',
+            $this->is('INACTIVE_RIDE_REQUESTED', 'MISSING_ORDER') => 'Bolt no longer has this ride running. Tracking stopped; ask Bolt support with the x-bolt-tracking value if the parcel is unaccounted for.',
+            $this->is('UNABLE_TO_LOCATE_DRIVER') => 'Bolt has no position for the driver right now; the map shows the last one.',
+            $this->is('FARE_BREAKDOWN_UNAVAILABLE') => "Bolt's receipt is not ready yet. Sokoni asks again every 5 minutes for 3 days.",
+            $this->is('INTERNAL_ORDER_CREATION_FAILED') => 'Bolt failed to create the ride on its side. Retried with backoff.',
+            in_array($this->status, [401, 403], true) => "Bolt refused Sokoni's credentials. Check BOLT_CLIENT_ID and BOLT_CLIENT_SECRET, or ask Bolt whether the Ride Booker API is enabled.",
+            $this->status === 429 => 'Bolt is rate limiting Sokoni. Retried with backoff.',
+            default => null,
+        };
+    }
+
+    /** The admin hint (if any) followed by the technical message, for the delivery timeline. */
+    public function adminMessage(): string
+    {
+        $hint = $this->adminHint();
+
+        return $hint === null ? $this->getMessage() : "{$hint} ({$this->getMessage()})";
+    }
+
     /** For logs and the delivery timeline. Never contains credentials or tokens. */
     public function context(): array
     {

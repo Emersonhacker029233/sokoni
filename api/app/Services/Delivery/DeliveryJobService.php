@@ -168,6 +168,8 @@ class DeliveryJobService
         try {
             $estimate = $this->bolt->quote($job->pickupPoint(), $job->dropoffPoint(), fresh: true);
         } catch (DeliveryUnavailableException $e) {
+            $this->recordBoltCause($job, $e);
+
             return $this->giveUp($job, $e->reason, ['pending_quote']);
         } catch (BoltApiException $e) {
             return $this->postpone($job, $e, 'quote_failed');
@@ -278,11 +280,13 @@ class DeliveryJobService
         try {
             $booking = $this->bolt->book($job->pickupPoint(), $job->dropoffPoint(), $this->shopAsRider($job), $this->noteToDriver($job));
         } catch (DeliveryUnavailableException $e) {
+            $this->recordBoltCause($job, $e);
+
             return $this->giveUp($job, $e->reason, ['awaiting_ready']);
         } catch (BoltApiException $e) {
             if ($e->is('INVALID_PHONE_NUMBER')) {
                 // Bolt refused the shop's number: the shop owner is told to fix it, the buyer may book again after.
-                $this->stateMachine->record($job, null, 'system', 'provider_error', note: $e->getMessage(), meta: $e->context());
+                $this->stateMachine->record($job, null, 'system', 'provider_error', note: $e->adminMessage(), meta: $e->context());
                 Log::error("[bolt] Bolt refused the phone number of shop #{$job->order->seller_id} on job #{$job->id}", $e->context());
 
                 return $this->giveUp($job, self::SHOP_PHONE_INVALID, ['awaiting_ready']);
@@ -351,7 +355,7 @@ class DeliveryJobService
     private function postpone(DeliveryJob $job, BoltApiException $e, string $finalReason): DeliveryJob
     {
         $attempts = $job->booking_attempts + 1;
-        $this->stateMachine->record($job, null, 'system', 'provider_error', note: $e->getMessage(), meta: [...$e->context(), 'attempt' => $attempts]);
+        $this->stateMachine->record($job, null, 'system', 'provider_error', note: $e->adminMessage(), meta: [...$e->context(), 'attempt' => $attempts]);
 
         if ($e->isAccountProblem()) {
             Log::critical("[bolt] Bolt refused Sokoni's account on job #{$job->id}: check BOLT_CLIENT_ID/SECRET and the Bolt Business payment method", $e->context());
@@ -371,6 +375,15 @@ class DeliveryJobService
     }
 
     /** Bolt can't take this delivery: the buyer is told and offered pickup or cancel (and booking again when it may help). */
+    /** When Bolt itself said "not here" (AREA_NOT_SERVICED, NO_MATCHING_CITY ...), its exact answer goes on the admin timeline. */
+    private function recordBoltCause(DeliveryJob $job, DeliveryUnavailableException $e): void
+    {
+        $bolt = $e->getPrevious();
+        if ($bolt instanceof BoltApiException) {
+            $this->stateMachine->record($job, null, 'system', 'provider_error', note: $bolt->adminMessage(), meta: $bolt->context());
+        }
+    }
+
     private function giveUp(DeliveryJob $job, string $reason, array $from, array $attributes = []): DeliveryJob
     {
         return $this->stateMachine->transition($job, 'no_driver_found', null, 'system',
@@ -818,7 +831,7 @@ class DeliveryJobService
             return true;
         } catch (BoltApiException $e) {
             Log::error("[bolt] could not cancel ride {$rideId} of job #{$job->id}", $e->context());
-            $this->stateMachine->record($job, $actor, $role, 'provider_cancel_failed', note: $e->getMessage(), meta: ['ride_id' => $rideId, ...$e->context()]);
+            $this->stateMachine->record($job, $actor, $role, 'provider_cancel_failed', note: $e->adminMessage(), meta: ['ride_id' => $rideId, ...$e->context()]);
 
             return ! $e->is('ORDER_INVALID_STATE_FOR_CANCELLATION', 'INTERNAL_ORDER_CANCELLATION_FAILED');
         }
@@ -830,7 +843,7 @@ class DeliveryJobService
             $fee = $this->bolt->client()->cancellationFee($rideId);
         } catch (BoltApiException $e) {
             // Never blocks the cancel; the receipt and Bolt's monthly bill still show it.
-            $this->stateMachine->record($job, $actor, $role, 'provider_cancellation_fee_unavailable', note: $e->getMessage(), meta: ['ride_id' => $rideId, ...$e->context()]);
+            $this->stateMachine->record($job, $actor, $role, 'provider_cancellation_fee_unavailable', note: $e->adminMessage(), meta: ['ride_id' => $rideId, ...$e->context()]);
 
             return;
         }
