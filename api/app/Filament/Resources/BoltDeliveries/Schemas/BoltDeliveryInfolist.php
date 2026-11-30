@@ -68,6 +68,18 @@ class BoltDeliveryInfolist
                             ->state(fn (DeliveryJob $record) => $record->receipt['invoice_url'] ?? null)
                             ->url(fn (?string $state) => $state, shouldOpenInNewTab: true)
                             ->placeholder('—'),
+                        TextEntry::make('bolt_cancellation_fee')
+                            ->label("Bolt's cancellation fee (admin only)")
+                            ->state(function (DeliveryJob $record) {
+                                $event = $record->events()->whereIn('type', ['provider_cancellation_fee', 'provider_cancellation_fee_unavailable'])->latest('id')->first();
+
+                                return match (true) {
+                                    $event === null => null,
+                                    $event->type === 'provider_cancellation_fee_unavailable' => 'Bolt did not say (see timeline)',
+                                    default => $event->note ?? 'Bolt gave no amount (see timeline)',
+                                };
+                            })
+                            ->placeholder('Not cancelled'),
                         TextEntry::make('refund')
                             ->label('Refund to customer')
                             ->state(fn (DeliveryJob $record) => $record->refund_amount

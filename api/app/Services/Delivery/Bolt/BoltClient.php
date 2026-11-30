@@ -123,6 +123,18 @@ class BoltClient
         return BoltReceipt::fromArray($this->send('receipt', 'GET', 'rides/receipt', query: ['ride_id' => $rideId]));
     }
 
+    /** What cancelling now would cost Sokoni. One attempt: a cancel never waits on it. */
+    public function cancellationFee(string $rideId): BoltCancellationFee
+    {
+        return BoltCancellationFee::fromArray($this->send(
+            'cancellation fee',
+            'GET',
+            (string) ($this->config['paths']['cancellation_fee'] ?? 'rides/cancellation_fee'),
+            query: ['ride_id' => $rideId],
+            attempts: 1,
+        ));
+    }
+
     public function cancelRide(string $rideId): void
     {
         $this->send('cancel', 'POST', (string) ($this->config['paths']['cancel'] ?? 'rides/cancel'), json: ['ride_id' => $this->rideIdValue($rideId)]);

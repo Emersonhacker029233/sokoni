@@ -672,13 +672,28 @@ class ReturnService
         return $return->fresh(['order', 'shop', 'buyer']);
     }
 
+    /**
+     * Cancels the ride back. Bolt's cancellation fee is asked first and
+     * logged for admins (a return has no event timeline); the buyer never
+     * sees it. A ride Bolt says is past cancelling is re-read.
+     */
     private function cancelRide(ReturnRequest $return): void
     {
+        $rideId = (string) $return->provider_ref;
         try {
-            $this->bolt->client()->cancelRide((string) $return->provider_ref);
+            Log::info("[returns] Bolt cancellation fee for ride {$rideId} of return #{$return->id}", $this->bolt->client()->cancellationFee($rideId)->toArray());
+        } catch (BoltApiException $e) {
+            Log::warning("[returns] Bolt cancellation fee for ride {$rideId} unavailable", $e->context());
+        }
+
+        try {
+            $this->bolt->client()->cancelRide($rideId);
             ReturnRequest::query()->whereKey($return->id)->update(['ride_status' => 'cancelled']);
         } catch (BoltApiException $e) {
-            Log::error("[returns] could not cancel ride {$return->provider_ref} of return #{$return->id}", $e->context());
+            Log::error("[returns] could not cancel ride {$rideId} of return #{$return->id}", $e->context());
+            if ($e->is('ORDER_INVALID_STATE_FOR_CANCELLATION', 'INTERNAL_ORDER_CANCELLATION_FAILED')) {
+                $this->syncRide($return->fresh(), force: true);
+            }
         }
     }
 }

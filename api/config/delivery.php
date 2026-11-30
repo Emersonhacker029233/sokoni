@@ -56,6 +56,8 @@ return [
             // Swagger file: GET {base}/reseller/v1/{path}?ride_id=... Check it
             // before relying on live tracking (BOLT.md, "Confirm before going live").
             'location' => env('BOLT_LOCATION_PATH', 'rides/location'),
+            // What a cancel would cost Sokoni, asked before every cancel (admin only).
+            'cancellation_fee' => env('BOLT_CANCELLATION_FEE_PATH', 'rides/cancellation_fee'),
         ],
 
         // Bolt allows the location endpoint every second, but the buyer's map

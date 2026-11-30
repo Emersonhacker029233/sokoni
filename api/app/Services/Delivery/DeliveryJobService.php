@@ -616,15 +616,22 @@ class DeliveryJobService
             throw DeliveryActionException::make('cannot_cancel_in_transit', 409);
         }
 
+        if ($job->provider_ref !== null && in_array($job->provider_state, BoltStates::BEFORE_PICKUP, true)
+            && ! $this->cancelRide($job, $job->provider_ref, $actor, $role)) {
+            $job = $this->afterRefusedRideCancel($job);
+            if ($job->isTerminal()) {
+                return $job;
+            }
+            if (! $job->parcelAtShop() && $role !== 'admin') {
+                throw DeliveryActionException::make('cannot_cancel_in_transit', 409);
+            }
+        }
+
         $driverAssigned = in_array($job->status, ['driver_assigned', 'arrived_at_shop'], true);
         $paid = $job->payment_status === 'paid';
         $kept = $driverAssigned && $role === 'buyer' && $paid ? min(DeliverySettings::buyerCancelFee(), (int) $job->fee) : 0;
         $refund = $paid ? (int) $job->fee - $kept : 0;
         $sellerAfterAssign = $driverAssigned && $role === 'seller';
-
-        if ($job->provider_ref !== null && in_array($job->provider_state, BoltStates::BEFORE_PICKUP, true)) {
-            $this->cancelRide($job, $job->provider_ref, $actor, $role);
-        }
 
         return $this->stateMachine->transition($job, 'cancelled', $actor, $role,
             [
@@ -739,8 +746,12 @@ class DeliveryJobService
             throw DeliveryActionException::make('cannot_switch_to_pickup', 409);
         }
 
-        if ($job->provider_ref !== null && in_array($job->provider_state, BoltStates::BEFORE_PICKUP, true)) {
-            $this->cancelRide($job, $job->provider_ref, $buyer, 'buyer');
+        if ($job->provider_ref !== null && in_array($job->provider_state, BoltStates::BEFORE_PICKUP, true)
+            && ! $this->cancelRide($job, $job->provider_ref, $buyer, 'buyer')) {
+            $job = $this->afterRefusedRideCancel($job);
+            if ($job->isTerminal() || ! $job->parcelAtShop()) {
+                throw DeliveryActionException::make('cannot_switch_to_pickup', 409);
+            }
         }
 
         $refund = $job->payment_status === 'paid' ? (int) $job->fee : 0;
@@ -784,19 +795,60 @@ class DeliveryJobService
     }
 
     /**
-     * Cancels the Bolt ride. If Bolt refuses or can't be reached the job is
-     * still cancelled locally (the order is off, the shop won't hand over),
+     * Cancels the Bolt ride, first asking Bolt what the cancel costs Sokoni
+     * (GET /rides/cancellation_fee). The fee goes on the admin timeline
+     * only: the buyer's timeline shows status changes alone, and the buyer
+     * pays at most Sokoni's own fixed cancel fee (DeliverySettings).
+     *
+     * If Bolt can't be reached or refuses for another reason, the job is
+     * still cancelled locally (the order is off, the shop won't hand over)
      * and the failure goes on the timeline for an admin to check the bill.
+     *
+     * @return bool false when Bolt says the ride is past cancelling
+     *              (ORDER_INVALID_STATE_FOR_CANCELLATION): the caller re-reads it
      */
-    private function cancelRide(DeliveryJob $job, string $rideId, ?User $actor = null, string $role = 'system'): void
+    private function cancelRide(DeliveryJob $job, string $rideId, ?User $actor = null, string $role = 'system'): bool
     {
+        $this->recordCancellationFee($job, $rideId, $actor, $role);
+
         try {
             $this->bolt->client()->cancelRide($rideId);
             $this->stateMachine->record($job, $actor, $role, 'provider_ride_cancelled', meta: ['ride_id' => $rideId]);
+
+            return true;
         } catch (BoltApiException $e) {
             Log::error("[bolt] could not cancel ride {$rideId} of job #{$job->id}", $e->context());
             $this->stateMachine->record($job, $actor, $role, 'provider_cancel_failed', note: $e->getMessage(), meta: ['ride_id' => $rideId, ...$e->context()]);
+
+            return ! $e->is('ORDER_INVALID_STATE_FOR_CANCELLATION', 'INTERNAL_ORDER_CANCELLATION_FAILED');
         }
+    }
+
+    private function recordCancellationFee(DeliveryJob $job, string $rideId, ?User $actor, string $role): void
+    {
+        try {
+            $fee = $this->bolt->client()->cancellationFee($rideId);
+        } catch (BoltApiException $e) {
+            // Never blocks the cancel; the receipt and Bolt's monthly bill still show it.
+            $this->stateMachine->record($job, $actor, $role, 'provider_cancellation_fee_unavailable', note: $e->getMessage(), meta: ['ride_id' => $rideId, ...$e->context()]);
+
+            return;
+        }
+
+        $this->stateMachine->record($job, $actor, $role, 'provider_cancellation_fee',
+            note: $fee->amount === null ? null : trim(($fee->currency ?? 'TZS').' '.number_format($fee->amount, 2)),
+            meta: ['ride_id' => $rideId, ...$fee->toArray()],
+        );
+    }
+
+    /**
+     * Bolt refused the cancel because of the ride's state. Bolt's guide:
+     * refresh the ride status and check again. Re-reads the ride once (a
+     * user action, not a poll), so the caller sees where it really is.
+     */
+    private function afterRefusedRideCancel(DeliveryJob $job): DeliveryJob
+    {
+        return $this->sync($job, force: true);
     }
 
     private function completeOrder(Order $order): void

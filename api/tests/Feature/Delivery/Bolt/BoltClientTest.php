@@ -226,6 +226,27 @@ class BoltClientTest extends TestCase
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'receipt') && $r->hasHeader('Authorization', 'Bearer new'));
     }
 
+    public function test_the_cancellation_fee_is_read_from_a_flat_or_nested_answer_and_kept_whole(): void
+    {
+        Http::fake([
+            self::TOKEN_URL => $this->tokenResponse(),
+            self::SANDBOX.'/rides/cancellation_fee*' => Http::sequence()
+                ->push(['ride_id' => 1001, 'cancellation_fee' => 1500, 'currency_code' => 'TZS'])
+                ->push(['ride_id' => 1001, 'fee' => ['amount' => 2000.5, 'currency_code' => 'tzs']])
+                ->push(['ride_id' => 1001]),
+        ]);
+        $client = $this->boltClient();
+
+        $flat = $client->cancellationFee('1001');
+        $this->assertSame([1500.0, 'TZS'], [$flat->amount, $flat->currency]);
+        $nested = $client->cancellationFee('1001');
+        $this->assertSame([2000.5, 'TZS'], [$nested->amount, $nested->currency]);
+        $none = $client->cancellationFee('1001');
+        $this->assertNull($none->amount);
+        $this->assertSame(['ride_id' => 1001], $none->raw, "Bolt's answer is kept for the admin as it came");
+        Http::assertSent(fn (Request $r) => $r->method() === 'GET' && str_starts_with($r->url(), self::SANDBOX.'/rides/cancellation_fee?') && $r['ride_id'] === '1001');
+    }
+
     public function test_a_second_401_is_not_retried_again(): void
     {
         Http::fake([

@@ -44,6 +44,9 @@ trait FakesBolt
 
     protected int $boltNextRide = 1001;
 
+    /** What GET /rides/cancellation_fee answers (field names to confirm against Bolt's OpenAPI file). */
+    protected array $boltCancellationFee = ['cancellation_fee' => 1500, 'currency_code' => 'TZS'];
+
     /**
      * What the ride-location endpoint answers per ride while it is active.
      * No entry = Bolt can't locate the driver (UNABLE_TO_LOCATE_DRIVER).
@@ -130,9 +133,10 @@ trait FakesBolt
         $this->boltRides[$rideId] = $state;
     }
 
-    protected function boltFailNext(string $operation, int $status, ?string $code = null, array $body = [], array $headers = []): void
+    /** @param  (\Closure(): void)|null  $then  runs as the failure is served (the ride moving on at Bolt, say) */
+    protected function boltFailNext(string $operation, int $status, ?string $code = null, array $body = [], array $headers = [], ?\Closure $then = null): void
     {
-        $this->boltFailures[$operation][] = ['status' => $status, 'code' => $code, 'body' => $body, 'headers' => $headers];
+        $this->boltFailures[$operation][] = ['status' => $status, 'code' => $code, 'body' => $body, 'headers' => $headers, 'then' => $then];
     }
 
     /** Where the ride's driver is, as Bolt's location endpoint would say. */
@@ -159,6 +163,7 @@ trait FakesBolt
             $operation = match (true) {
                 str_ends_with($path, '/rides/estimations') => 'estimate',
                 str_ends_with($path, '/rides/receipt') => 'receipt',
+                str_ends_with($path, '/rides/cancellation_fee') => 'cancellation_fee',
                 str_ends_with($path, '/rides/cancel') => 'cancel',
                 str_ends_with($path, '/rides/control/state') => 'state',
                 str_ends_with($path, '/sandbox/control/create') => 'sandbox_create',
@@ -174,6 +179,10 @@ trait FakesBolt
 
             $this->boltFailures[$operation] ??= [];
             if (($failure = array_shift($this->boltFailures[$operation])) !== null) {
+                if (($failure['then'] ?? null) !== null) {
+                    ($failure['then'])();
+                }
+
                 return Http::response($failure['body'], $failure['status'], array_filter([
                     'x-bolt-error-code' => $failure['code'],
                     'x-bolt-error-message' => $failure['code'] ? 'fake '.$failure['code'] : null,
@@ -204,6 +213,7 @@ trait FakesBolt
                 'receipt' => $this->boltReceipt !== null
                     ? Http::response(['ride_id' => (int) ($query['ride_id'] ?? 0), ...$this->boltReceipt])
                     : Http::response('', 409, ['x-bolt-error-code' => 'RIDE_BOOKER_API_FARE_BREAKDOWN_UNAVAILABLE']),
+                'cancellation_fee' => Http::response(['ride_id' => (int) ($query['ride_id'] ?? 0), ...$this->boltCancellationFee]),
                 'cancel' => (function () use ($request) {
                     $id = (string) $request['ride_id'];
                     $this->boltCancelled[] = $id;
