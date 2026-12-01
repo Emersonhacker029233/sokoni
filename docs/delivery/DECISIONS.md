@@ -234,3 +234,10 @@ Branch `feature/bolt-live-tracking`. The brief named `release/android-1.1` as th
 - **FRAUD_DETECTED is kept for a week per ride in the cache**, not in a new column, because only the webhook carries it and the next read of the ride comes within minutes. A delivery that already failed takes the reason at once.
 - **A driver position is stamped when Sokoni fetched it.** Bolt's location answer has no time, and the endpoint is live, so the fetch time is the best "last seen" there is.
 - **`POST /rides/categories` and `GET /rides/driver/contact` are not used.** The v2 estimate already gives categories with price and ETA. Driver contact waits for a live ride to show whether the buyer can reach the driver on details' `driver_phone` (BOLT.md § 6).
+
+## Production package for Dalipay and the checked Bolt code, dark, 2026-12-01
+
+- **Production's code was identified as `86b8181` (the live-tracking release)** from that release's own record and from three read-only requests to the public API: `/api/features` 200, `GET /auth/apple/callback` 405 (only from `86b8181`), `/api/payments/webhook/dalipay` 404 (no Dalipay yet). The runbook's pre-flight confirms it against `RELEASE-live-tracking.txt` on the server before anything is uploaded.
+- **No migration zip.** Nothing under `database/` changed since `86b8181`, and every migration in the code already ran on production. An empty zip and a migrate job would only add a step that does nothing.
+- **The Sokoni Driver cleanup runs on production too,** although none of the 44 files is in production's commits: the job only deletes paths that exist, so it costs nothing, catches a file left by hand, and clears the caches in the same pass, as on staging.
+- **Sandbox webhooks on production use the production URL** (`/api/webhooks/bolt`) with production's own token. The route answers only with `BOLT_ENABLED=true`; when production moves to `BOLT_ENV=live` the token is replaced, and the handler keeps sandbox and live events apart by `X-Bolt-Environment` and `event_sandbox_id`.
