@@ -191,6 +191,8 @@ On staging (or locally):
 
 Bolt deletes sandboxes after a while, with every ride in them. When the uuid has expired, `bolt:sandbox` says so ("Bolt no longer knows the sandbox …") and the app logs the same hint: run `bolt:sandbox create` again, put the new uuid in `.env`, `php artisan config:clear`, and book a new test delivery.
 
+On production, without a terminal (cron jobs, the admin's **Record fee paid**, a cancellation test, tear-down): [PRODUCTION-bolt-sandbox-test.md](PRODUCTION-bolt-sandbox-test.md).
+
 The full flow also runs in the test suite without network (`api/tests/Feature/Delivery/Bolt/`, faked with `Http::fake`).
 
 ## 6. Confirm before going live

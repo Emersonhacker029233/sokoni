@@ -284,7 +284,7 @@ Before: `BOLT_ENV=sandbox`, `BOLT_CLIENT_ID` and `BOLT_CLIENT_SECRET` (sandbox c
 
 **A new sandbox later** (Bolt deletes sandboxes after a while; `bolt:sandbox` and the log then say "Bolt no longer knows the sandbox"): delete `storage/app/bolt-sandbox-create.lock` and `storage/logs/bolt-sandbox-create.log`, add the same cron job again, and replace `BOLT_SANDBOX_UUID`.
 
-The end-to-end sandbox run and the switch-on order are in [BOLT.md](BOLT.md) § 5 and § 7.
+The end-to-end sandbox run and the switch-on order are in [BOLT.md](BOLT.md) § 5 and § 7; on this server, step by step without a terminal, in [PRODUCTION-bolt-sandbox-test.md](PRODUCTION-bolt-sandbox-test.md).
 
 ---
 
